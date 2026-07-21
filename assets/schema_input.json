@@ -1,7 +1,7 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://raw.githubusercontent.com/nf-validation/example/master/assets/schema_input.json",
-    "title": "nf-validation example - params.input schema",
+    "$id": "https://json-schema.org/draft/2020-12/schema",
+    "title": "nf-ptato pipeline - params.input shema",
     "description": "Schema for the file provided with params.input",
     "type": "array",
     "items": {
@@ -11,52 +11,66 @@
           "type": "string",
           "pattern": "^\\S+$",
           "errorMessage": "Sample name must be provided and cannot contain spaces",
-          "meta": [ "sample" ]
+          "meta": [ "id" ]
         },
-        "bam": {
-          "type": "string",
-          "format": "file-path",
-          "exists": true,
-          "pattern": "^\\S+\\.bam$",
-          "errorMessage": "Bam file cannot contain spaces and must have extension '.bam'"
-        },
-        "bai": {
+        "file": {
             "type": "string",
             "format": "file-path",
             "exists": true,
-            "pattern": "^\\S+\\.bai$",
-            "errorMessage": "Bam file cannot contain spaces and must have extension '.bai'"
+            "pattern": "^\\S+$",
+            "errorMessage": "file must be provided, cannot contain spaces and must have a valid extension matching the filetype."
         },
-        "cram": {
-          "type": "string",
-          "format": "file-path",
-          "exists": true,
-          "pattern": "^\\S+\\.cram$",
-          "errorMessage": "Bam file cannot contain spaces and must have extension '.cram'"
-        },
-        "crai": {
+        "file_index": {
+            "errorMessage": "file_index cannot contain spaces and must have a valid extension matching the filetype.",
             "type": "string",
             "format": "file-path",
             "exists": true,
-            "pattern": "^\\S+\\.crai$",
-            "errorMessage": "Bam file cannot contain spaces and must have extension '.crai'"
+            "anyOf": [
+                {
+                    "pattern": "^\\S+$"
+                },
+                {
+                    "maxLength": 0
+                }
+            ]
+        }, 
+        "file_type": {
+            "type": "string",
+            "errorMessage": "Accepted file types are 'fastq', 'bam', 'cram', 'vcf' or tabular formats ('csv', 'tsv', 'txt')",
+            "enum": [
+                "fastq",
+                "bam",
+                "cram",
+                "vcf",
+                "somatic.filtered.vcf",
+                "tsv",
+                "csv"
+            ],
+            "meta": [
+                "filetype"
+            ]
         },
         "sample_type": {
             "type": "string",
-            "errorMessage": "Sample type must be 'tumor' or 'normal",
-            "default": "tumor",
-            "enum": ["tumor", "normal"]
-        },
-        "platform": {
-          "type": "string",
-          "errorMessage": "Platform",
-          "default": "ILLUMINA"
-        }          
+            "errorMessage": "Sample type must be one of 'tumor' or 'normal'",
+            "enum": [
+                "tumor",
+                "normal"
+            ],
+            "meta": [
+                "sample_type"
+            ]
+        }
       },
-      "required": ["sample"]
-    },
-    "allOf": [
-      {"uniqueEntries": ["bam","bai"]},
-      {"uniqueEntries": ["cram","crai"]}
-  ]
+      "required": [
+        "sample",
+        "file",
+        "file_index",
+        "file_type",
+        "sample_type"
+      ],
+      "uniqueEntries": [
+          "file"
+      ]
+    }
   }
