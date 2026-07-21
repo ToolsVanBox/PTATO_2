@@ -1,9 +1,12 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://json-schema.org/draft/2020-12/schema",
-    "title": "nf-ptato pipeline - params.input shema",
+    "$id": "https://raw.githubusercontent.com/nf-ptato/pipeline/master/assets/schema_input.json",
+    "title": "nf-ptato pipeline - params.input schema",
     "description": "Schema for the file provided with params.input",
     "type": "array",
+    "uniqueEntries": [
+        "file"
+    ],
     "items": {
       "type": "object",
       "properties": {
@@ -68,9 +71,6 @@
         "file_index",
         "file_type",
         "sample_type"
-      ],
-      "uniqueEntries": [
-          "file"
       ]
     }
-  }
+}
