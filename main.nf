@@ -2,7 +2,7 @@
 
 nextflow.enable.dsl=2
 
-include { PTATO } from './workflows/ptato.nf'
+include { PTATO } from './workflows/PTATO.nf'
 
 
 def getLogo() {
