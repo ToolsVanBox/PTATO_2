@@ -18,7 +18,7 @@ def startupHeader() {
     return """\
 ${getLogo()}
  ==================================================
- Pipeline : My Nextflow Pipeline
+ Pipeline : PTATO Pipeline
  Version  : 0.0.1
  Profile  : ${workflow.profile}
  Run Name : ${workflow.runName}
