@@ -26,7 +26,7 @@ workflow PTATO {
     */
 
     // Define local variables 
-    def fasta = file( params.genome_fasta, checkIfExists: true )
+    /*def fasta = file( params.genome_fasta, checkIfExists: true )
     def fai = file( params.genome_fai, checkIfExists: true )
     def dict = file( params.genome_dict, checkIfExists: true )
     // Create channels 
@@ -36,6 +36,7 @@ workflow PTATO {
         .map{ genome_fai -> [ [ id:'fai' ], genome_fai ] }
     ch_dict = channel.value( dict )
         .map{ genome_dict -> [ [ id:'dict'], genome_dict ] }
+    */
       
 
     // Quality control before the real pipeline starts  
