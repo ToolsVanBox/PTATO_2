@@ -10,20 +10,19 @@ include { PreQC } from '../subworkflows/PreQC.nf'
 workflow PTATO {
     // Create input channel from samplesheet
     ch_input = channel.fromList(samplesheetToList(params.input, "assets/schema_input.json"))
-    //ch_input.view()
-    ch_input_bams = ch_input.filter { meta, file, file_index ->
-            meta.filetype == "bam"
-    }
+    ch_input_bams = ch_input
+        .filter { meta, _file, _file_index -> meta.file_type == "bam" }
+        .map { meta, bam, bai -> 
+            return [ meta + [ run_id: params.run_id ], bam, bai ]
+        }
     ch_input_bams.view()
-    /*reads = ch_input
-        .filter { meta, _filename_1, _filename_2 ->
-            meta.filetype == "fastq" && meta.sequence == "rna"
+
+    ch_input_vcf = ch_input
+        .filter { meta, _file, _file_index -> meta.file_type == "vcf" }
+        .map { meta, vcf, tbi -> 
+            return [ meta + [ run_id: params.run_id ], vcf, tbi ]
         }
-        .map { meta, fastq_1, fastq_2 ->
-            def read_files = fastq_2 ? [fastq_1, fastq_2] : [fastq_1]
-            tuple(meta.id, read_files)
-        }
-    */
+    ch_input_vcf.view()
 
     // Define local variables 
     /*def fasta = file( params.genome_fasta, checkIfExists: true )
