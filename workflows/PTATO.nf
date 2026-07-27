@@ -10,18 +10,25 @@ include { PreQC } from '../subworkflows/PreQC.nf'
 workflow PTATO {
     // Create input channel from samplesheet
     ch_input = channel.fromList(samplesheetToList(params.input, "assets/schema_input.json"))
-    ch_input_bams = ch_input
-        .filter { meta, _file, _file_index -> meta.file_type == "bam" }
+    // Split the input into branches, based upon the file_type 
+    ch_branched_inputs = ch_input.branch {
+        // 'it' represents the whole tuple [meta, file, file_index]
+        // it[0] is the 'meta' map
+        bam: it[0].file_type == "bam"
+        vcf: it[0].file_type == "vcf"
+    }
+
+    // Now map your run_id and rename your variables cleanly!
+    ch_input_bams = ch_branched_inputs.bam
         .map { meta, bam, bai -> 
             return [ meta + [ run_id: params.run_id ], bam, bai ]
         }
-    ch_input_bams.view()
-
-    ch_input_vcf = ch_input
-        .filter { meta, _file, _file_index -> meta.file_type == "vcf" }
+    ch_input_vcf = ch_branched_inputs.vcf
         .map { meta, vcf, tbi -> 
             return [ meta + [ run_id: params.run_id ], vcf, tbi ]
         }
+
+    ch_input_bams.view()
     ch_input_vcf.view()
 
     // Define local variables 

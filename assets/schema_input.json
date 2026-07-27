@@ -50,7 +50,7 @@
                 "csv"
             ],
             "meta": [
-                "filetype"
+                "file_type"
             ]
         },
         "sample_type": {
