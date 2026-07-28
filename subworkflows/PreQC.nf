@@ -15,7 +15,10 @@ workflow PreQC {
 
     main:
         // Collect Alignment Summary Metrics
-        ALIGN_SUMMARY_METRICS(bams, genome_fasta)
+        ch_bam = bams.map{meta, bam, _bai -> 
+            return [ meta, bam ]
+            }
+        ALIGN_SUMMARY_METRICS(ch_bam, genome_fasta)
         //CollectAlignmentSummaryMetrics( input_casm, genome_fasta, genome_fai, genome_dict )
 
         // Collect WGS metrics 
