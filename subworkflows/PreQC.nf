@@ -2,6 +2,9 @@
 nextflow.enable.dsl=2
 
 // Include modules 
+include { PICARD_COLLECTWGSMETRICS as COLLECT_WGSMETRICS } from '../modules/nf-core/picard/CollectWGSMetrics/main'
+include { PICARD_COLLECTALIGNMENTSUMMARYMETRICS as ALIGN_SUMMARY_METRICS } from '../modules/nf-core/picard/collectalignmentsummarymetrics/main'
+
 
 workflow PreQC {
     take: 
@@ -11,11 +14,18 @@ workflow PreQC {
         genome_dict
 
     main:
-        bams.view()
         // Collect Alignment Summary Metrics
+        ALIGN_SUMMARY_METRICS(bams, genome_fasta)
+        //CollectAlignmentSummaryMetrics( input_casm, genome_fasta, genome_fai, genome_dict )
 
         // Collect WGS metrics 
 
         // PreQC report 
+
+
+
+        /*
+        Do we want to build in the options to provide directories with results  
+        */
 
 }

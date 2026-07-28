@@ -28,11 +28,8 @@ workflow PTATO {
             return [ meta + [ run_id: params.run_id ], vcf, tbi ]
         }
 
-    ch_input_bams.view()
-    ch_input_vcf.view()
-
     // Define local variables 
-    /*def fasta = file( params.genome_fasta, checkIfExists: true )
+    def fasta = file( params.genome_fasta, checkIfExists: true )
     def fai = file( params.genome_fai, checkIfExists: true )
     def dict = file( params.genome_dict, checkIfExists: true )
     // Create channels 
@@ -42,11 +39,12 @@ workflow PTATO {
         .map{ genome_fai -> [ [ id:'fai' ], genome_fai ] }
     ch_dict = channel.value( dict )
         .map{ genome_dict -> [ [ id:'dict'], genome_dict ] }
-    */
-      
 
     // Quality control before the real pipeline starts  
-    //PreQC( input_bams, ch_fasta, ch_fai, ch_dict )
+    if ( params.run.PreQC ){
+        PreQC( ch_input_bams, ch_fasta, ch_fai, ch_dict )
+    }
+    
 
     // Variant calling 
 
