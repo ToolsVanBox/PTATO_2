@@ -19,16 +19,22 @@ workflow PreQC {
             return [ meta, bam ]
             }
         ALIGN_SUMMARY_METRICS(ch_bam, genome_fasta)
+        alignment_summary_metrics_files = ALIGN_SUMMARY_METRICS.out.metrics
+            .map { meta, file -> [ [meta.id, meta.run_id], meta, file ] }
 
         // Collect WGS metrics 
         COLLECT_WGSMETRICS(bams, genome_fasta, genome_fai, [])
+        wgs_metrics_files = COLLECT_WGSMETRICS.out.metrics
+            .map { meta, file -> [ [meta.id, meta.run_id], meta, file ] }
 
         // PreQC report 
-        input_qc_report = ALIGN_SUMMARY_METRICS.out.metrics
-            .combine( COLLECT_WGSMETRICS.out.metrics, by: [0,1] )
-            .groupTuple( by: [0] )
-        ALIGN_SUMMARY_METRICS.out.metrics.view()
-        COLLECT_WGSMETRICS.out.metrics.view()
+        input_qc_report = alignment_summary_metrics_files
+            .join(wgs_metrics_files, by: 0)
+            .map { _key, meta1, align_file, _meta2, collect_file -> 
+                return [ meta1, align_file, collect_file ] 
+            }
+        //ALIGN_SUMMARY_METRICS.out.metrics.view()
+        //COLLECT_WGSMETRICS.out.metrics.view()
         input_qc_report.view()
         QCreport( input_qc_report )
 
