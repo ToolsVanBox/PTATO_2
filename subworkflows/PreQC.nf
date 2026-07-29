@@ -27,6 +27,8 @@ workflow PreQC {
         input_qc_report = ALIGN_SUMMARY_METRICS.out.metrics
             .combine( COLLECT_WGSMETRICS.out.metrics, by: [0,1] )
             .groupTuple( by: [0] )
+        ALIGN_SUMMARY_METRICS.out.metrics.view()
+        COLLECT_WGSMETRICS.out.metrics.view()
         input_qc_report.view()
         QCreport( input_qc_report )
 
