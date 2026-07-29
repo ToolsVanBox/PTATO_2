@@ -4,6 +4,7 @@ nextflow.enable.dsl=2
 // Include modules 
 include { PICARD_COLLECTALIGNMENTSUMMARYMETRICS as ALIGN_SUMMARY_METRICS } from '../modules/nf-core/picard/collectalignmentsummarymetrics/main'
 include { PICARD_COLLECTWGSMETRICS as COLLECT_WGSMETRICS } from '../modules/nf-core/picard/collectwgsmetrics/main'
+include { QCreport } from '../modules/local/QC/preqcreport/main'
 
 
 workflow PreQC {
@@ -11,7 +12,6 @@ workflow PreQC {
         bams
         genome_fasta
         genome_fai
-        genome_dict
 
     main:
         // Collect Alignment Summary Metrics
@@ -24,7 +24,11 @@ workflow PreQC {
         COLLECT_WGSMETRICS(bams, genome_fasta, genome_fai, [])
 
         // PreQC report 
-
+        input_qc_report = ALIGN_SUMMARY_METRICS.out.metrics
+            .combine( COLLECT_WGSMETRICS.out.metrics, by: [0,1] )
+            .groupTuple( by: [0] )
+        input_qc_report.view()
+        QCreport( input_qc_report )
 
 
         /*

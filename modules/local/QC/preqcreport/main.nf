@@ -1,0 +1,28 @@
+process QCreport {
+  tag {"QCreport"}
+  label 'QCreport'
+
+  container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?  
+        'docker://vanboxtelbioinformatics/ptato_r:1.3.3':
+        params.artifact_registry_path + '/ptato_r:1.3.3' }"
+
+  input:
+    tuple( val(donor_id), val(sample_ids), path(insert_size_metrics_files), path(wgs_metrics_files) )
+
+  output:
+    tuple( val(donor_id), path("${donor_id}.qcreport.pdf"), path("${donor_id}.qcreport.txt"), emit: qc_report_pdf )
+
+  when:
+    task.ext.when == null || task.ext.when
+    
+  script:
+    input_args_1 = sample_ids.join(',')
+    input_args_2 = insert_size_metrics_files.join(',')
+    input_args_3 = wgs_metrics_files.join(',')
+    """
+    host=\$(hostname)
+    echo \${host}
+
+    R --slave --file=/scripts/R/PTA_QC_report.R --args ${input_args_1} ${input_args_2} ${input_args_3} ${donor_id}.qcreport.pdf
+    """
+}

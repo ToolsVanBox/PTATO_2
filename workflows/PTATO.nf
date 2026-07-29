@@ -42,7 +42,7 @@ workflow PTATO {
 
     // Quality control before the real pipeline starts  
     if ( params.run.PreQC ){
-        PreQC( ch_input_bams, ch_fasta, ch_fai, ch_dict )
+        PreQC( ch_input_bams, ch_fasta, ch_fai )
     }
     
 
@@ -55,4 +55,13 @@ workflow PTATO {
     // SV calling 
 
     // PostQC 
+
+
+
+
+    /* Additional tasks
+        - Rewrite QC report that it takes the correct input
+        - Move the publish part to a specific config  
+        - get the versions going
+    */
 }
