@@ -43,5 +43,10 @@ workflow CNVs {
         CountBamLinesApplication( input_cobalt, genome_fasta, genome_fai, genome_dict, gc_profile )
 
         // Filter results from cobalt 
-        FilterCobalt( CountBamLinesApplication.out, germline_vcfs, normal_bams, tumor_bams )
+        def centromeres = file( params.svs.centromeres, checkIfExists: true )
+        def cytoband = file( params.svs.cytoband, checkIfExists: true )
+        def cobalt_pon = file( params.cobalt.pon, checkIfExists: true )
+        FilterCobalt( CountBamLinesApplication.out, centromeres, cytoband, cobalt_pon )
+
+        // Filter BAF 
 }
