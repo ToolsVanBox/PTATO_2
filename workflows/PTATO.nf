@@ -40,6 +40,7 @@ workflow PTATO {
     ch_dict = channel.value( dict )
         .map{ genome_dict -> [ [ id:'dict'], genome_dict ] }
 
+
     // Quality control before the real pipeline starts  
     if ( params.run.PreQC ){
         PreQC( ch_input_bams, ch_fasta, ch_fai )
@@ -60,7 +61,6 @@ workflow PTATO {
 
 
     /* Additional tasks
-        - Rewrite QC report that it takes the correct input
         - Move the publish part to a specific config  
         - get the versions going
     */
