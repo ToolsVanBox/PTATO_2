@@ -23,7 +23,18 @@ workflow CNVs {
 
         // Prepare input for cobalt, order is important 
         input_cobalt = normal_bams
-            .combine( tumor_bams, by: [0] )
+            combine( tumor_bams, by: 0 ) 
+            .map { donor_id, normal_meta, normal_bam, normal_bai, tumor_meta, tumor_bam, tumor_bai ->
+                [ 
+                    donor_id, 
+                    normal_meta.id, // normal_sample_id
+                    normal_bam, 
+                    normal_bai, 
+                    tumor_meta.id,  // tumor_sample_id
+                    tumor_bam, 
+                    tumor_bai 
+                ]
+            }
         input_cobalt.view()
 
         // Count the number of reads to prepare for CNA analysis 
