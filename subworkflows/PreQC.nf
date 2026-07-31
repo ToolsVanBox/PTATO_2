@@ -19,11 +19,13 @@ workflow PreQC {
             return [ meta, bam ]
             }
         ALIGN_SUMMARY_METRICS(ch_bam, genome_fasta)
-        alignment_summary_metrics_files = ALIGN_SUMMARY_METRICS.out.metrics.map { meta, files -> [ meta.run_id, meta.id, files instanceof List ? files[0] : files ] }
+        alignment_summary_metrics_files = ALIGN_SUMMARY_METRICS.out.metrics.map { 
+            meta, files -> [ meta.run_id, meta.id, files instanceof List ? files[0] : files ] }
 
         // Collect WGS metrics 
         COLLECT_WGSMETRICS(bams, genome_fasta, genome_fai, [])
-        wgs_metrics_files    = COLLECT_WGSMETRICS.out.metrics.map         { meta, files -> [ meta.run_id, meta.id, files instanceof List ? files[0] : files ] }
+        wgs_metrics_files    = COLLECT_WGSMETRICS.out.metrics.map { 
+            meta, files -> [ meta.run_id, meta.id, files instanceof List ? files[0] : files ] }
 
         // PreQCreport 
         ch_paired_metrics = alignment_summary_metrics_files.join(wgs_metrics_files, by: [0, 1])
