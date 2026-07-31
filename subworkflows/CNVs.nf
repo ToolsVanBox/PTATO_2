@@ -3,6 +3,7 @@ nextflow.enable.dsl=2
 
 // Include modules 
 include { CountBamLinesApplication } from '../modules/local/CNV/countbamlinesapplication/main'
+include { FilterCobalt } from '../modules/local/CNV/filtercobalt/main'
 
 workflow CNVs {
     take: 
@@ -40,4 +41,7 @@ workflow CNVs {
         // Count the number of reads to prepare for CNA analysis 
         def gc_profile = file( params.cobalt.gc_profile, checkIfExists: true )
         CountBamLinesApplication( input_cobalt, genome_fasta, genome_fai, genome_dict, gc_profile )
+
+        // Filter results from cobalt 
+        FilterCobalt( CountBamLinesApplication.out, germline_vcfs, normal_bams, tumor_bams )
 }
