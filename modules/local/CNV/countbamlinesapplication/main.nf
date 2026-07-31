@@ -35,6 +35,5 @@ process CountBamLinesApplication {
 		-gc_profile ${gc_profile} \
 		-reference ${normal_sample_id} \
     -reference_bam ${normal_bam} \
-    ${params.countbamlinesapplication.optional}
     """
 }

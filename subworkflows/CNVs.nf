@@ -12,18 +12,18 @@ workflow CNVs {
         genome_fai
         genome_dict
     main:
-        bams.view()
 
-        normal_bams = bams.filter { 
-            meta, _bam, _bai -> meta.sample_type == "normal" }
-            .map { meta, bam, bai -> [ meta.id, meta, bam, bai ] }
-        tumor_bams = bams.filter { 
-            meta, _bam, _bai -> meta.sample_type == "tumor" }
-            .map { meta, bam, bai -> [ meta.id, meta, bam, bai ] }
+        normal_bams = bams
+          .filter { it[0].sample_type == "normal" }
+          .map { meta, bam, bai -> [ meta.run_id, meta, bam, bai ] } // Using run_id as donor_id example
 
+        tumor_bams = bams
+          .filter { it[0].sample_type == "tumor" }
+          .map { meta, bam, bai -> [ meta.run_id, meta, bam, bai ] }
+        
         // Prepare input for cobalt, order is important 
         input_cobalt = normal_bams
-            combine( tumor_bams, by: 0 ) 
+            .combine( tumor_bams, by: 0 ) 
             .map { donor_id, normal_meta, normal_bam, normal_bai, tumor_meta, tumor_bam, tumor_bai ->
                 [ 
                     donor_id, 
