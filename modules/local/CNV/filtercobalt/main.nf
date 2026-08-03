@@ -1,7 +1,7 @@
 process FilterCobalt {
   tag {"FilterCobalt ${normal_sample_id} ${tumor_sample_id}"}
   label 'FilterCobalt'
-  
+
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
         'docker://vanboxtelbioinformatics/ptato_r:1.3.3':
         params.artifact_registry_path + '/ptato_r:1.3.3' }"
@@ -30,6 +30,6 @@ process FilterCobalt {
     ${pon} \
     ${params.ref_genome} \
     ${tumor_sample_id} \
-    ${params.filtercobalt.optional}
+    '1000000 0.01 0.99'
     """
 }

@@ -46,7 +46,8 @@ workflow CNVs {
         def centromeres = file( params.svs.centromeres, checkIfExists: true )
         def cytoband = file( params.svs.cytoband, checkIfExists: true )
         def cobalt_pon = file( params.cobalt.pon, checkIfExists: true )
-        FilterCobalt( CountBamLinesApplication.out, centromeres, cytoband, cobalt_pon )
+        //Something seems wrong with the script
+        //FilterCobalt( CountBamLinesApplication.out.cobalt_ratio_file, centromeres, cytoband, cobalt_pon )
 
         // Filter BAF 
 }
