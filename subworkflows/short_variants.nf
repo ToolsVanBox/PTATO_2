@@ -2,10 +2,10 @@
 nextflow.enable.dsl=2
 
 // Include modules 
-//include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
 include { bgzip } from '../modules/nf-core/htslib/1.15/bgzip.nf'
 include { tabix } from '../modules/nf-core/htslib/1.15/tabix.nf'
+include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 
 
 workflow ShortVariants {
@@ -19,12 +19,12 @@ workflow ShortVariants {
             .map { meta, _bam, _bai -> meta.id }
             .collect() 
 
-        // Create germline vcf
+        // Create germline vcf with all annotation fields for downstream steps 
         ch_snpsift_input = input_vcfs
             .combine(ch_normal_id)
             .map { meta, vcf, tbi, normal_ids ->
                 tuple(
-                    meta.run_id ?: meta.run_id ?: meta.id,  // val(donor_id)
+                    meta.run_id ?: meta.run_id ?: meta.id,    // val(normal_id)
                     meta.id,                                  // val(sample_id)
                     vcf,                                      // path(vcf_gz)
                     tbi,                                      // path(tbi)
@@ -37,6 +37,27 @@ workflow ShortVariants {
 
 
         // SMuRF + bgzip + tabix 
+        def config = file( params.smurf.config, checkIfExists: true )
+        ch_grouped_bams = bams
+            .map { meta, bam, bai ->
+                tuple(meta.run_id, meta.id, bam, bai, meta.sample_type ?: meta.id)
+            }
+            .groupTuple(by: 0)
+        ch_smurf_input = tabix.out
+            .join(ch_grouped_bams, by: 0) // Joins on run_id
+            .map { donor_id, germline_sample_id, germline_vcf, germline_tbi, bam_sample_ids, bam_files, bai_files, bulk_names ->
+                tuple(
+                    donor_id,             // val(run_id)
+                    germline_sample_id,   // val(germline_sample_id)
+                    germline_vcf,         // path(germline_vcf)
+                    germline_tbi,         // path(germline_tbi)
+                    bam_sample_ids,       // val(bam_sample_ids) - List of IDs
+                    bam_files,            // path(bam_files)     - List of BAM paths
+                    bai_files,            // path(bai_files)     - List of BAI paths
+                    bulk_names            // val(bulk_names)     - List of names/types
+                )
+            }
+        smurf(ch_smurf_input, config)
         
         //bams.view()
         
