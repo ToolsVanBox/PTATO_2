@@ -4,14 +4,15 @@ nextflow.enable.dsl=2
 // Include modules 
 //include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
+include { bgzip } from '../modules/nf-core/htslib/1.15/bgzip.nf'
+include { tabix } from '../modules/nf-core/htslib/1.15/tabix.nf'
+
 
 workflow ShortVariants {
     take: 
         input_vcfs
         bams
     main:
-
-        input_vcfs.view()
         // Retrieve the normal id 
         ch_normal_id = bams
             .filter { meta, _bam, _bai -> meta.sample_type == 'normal' }
@@ -30,8 +31,10 @@ workflow ShortVariants {
                     normal_ids                                // val(normal_sample_ids)
                 )
             }
-        ch_snpsift_input.view()
         SnpSift(ch_snpsift_input)
+        bgzip( SnpSift.out )
+        tabix( bgzip.out )
+
 
         // SMuRF + bgzip + tabix 
         
@@ -60,4 +63,6 @@ workflow ShortVariants {
         // ToDo: 
         // Should we build in a check if input vcf is zipped? 
         // Change bgzip and tabix with nf-core versions
+        // Lower resources for snpsift? 
+        // Will this workflow be to big?
 }
