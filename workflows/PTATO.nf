@@ -5,6 +5,7 @@ nextflow.enable.dsl=2
 // Include modules and subworkflows 
 include { samplesheetToList } from 'plugin/nf-schema'
 include { PreQC } from '../subworkflows/PreQC.nf'
+include { ShortVariants } from '../subworkflows/short_variants.nf'
 include { CNVs } from '../subworkflows/CNVs.nf'
 
 
@@ -49,6 +50,10 @@ workflow PTATO {
     
 
     // Variant calling 
+    if ( params.run.ShortVariants ){
+        ShortVariants( ch_input_vcf, ch_input_bams )
+    }
+
 
     // Filter variants 
 
@@ -56,7 +61,7 @@ workflow PTATO {
     if ( params.run.CNV ){
         CNVs( ch_input_bams, ch_input_vcf, ch_fasta, ch_fai, ch_dict )
     }
-    
+
 
     // SV calling 
 
