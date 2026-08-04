@@ -10,13 +10,32 @@ workflow ShortVariants {
         input_vcfs
         bams
     main:
-        // Create germline vcf 
+
         input_vcfs.view()
-        SnpSift(input_vcfs)
+        // Retrieve the normal id 
+        ch_normal_id = bams
+            .filter { meta, _bam, _bai -> meta.sample_type == 'normal' }
+            .map { meta, _bam, _bai -> meta.id }
+            .collect() 
+
+        // Create germline vcf
+        ch_snpsift_input = input_vcfs
+            .combine(ch_normal_id)
+            .map { meta, vcf, tbi, normal_ids ->
+                tuple(
+                    meta.run_id ?: meta.run_id ?: meta.id,  // val(donor_id)
+                    meta.id,                                  // val(sample_id)
+                    vcf,                                      // path(vcf_gz)
+                    tbi,                                      // path(tbi)
+                    normal_ids                                // val(normal_sample_ids)
+                )
+            }
+        ch_snpsift_input.view()
+        SnpSift(ch_snpsift_input)
 
         // SMuRF + bgzip + tabix 
         
-        bams.view()
+        //bams.view()
         
         /*def config = file( params.smurf.config, checkIfExists: true )
         input_SMuRF = input_vcfs
