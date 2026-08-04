@@ -2,7 +2,8 @@ process SnpSift {
   tag {"SnpSift ${donor_id}"}
   label 'SnpSift'
   label 'SnpSift_4_3_1t__1'
-  
+  label 'process_low'
+
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
     'docker://davelabhub/snpsift:4.3.1t--1':
     'biocontainers/snpsift:4.3.1t--py36_0' }"
@@ -15,6 +16,7 @@ process SnpSift {
 
     script:
     normals = normal_sample_ids.join(" ")
+    def args = task.ext.args ?: ''
     """
     host=\$(hostname)
     echo \${host}
@@ -41,7 +43,7 @@ process SnpSift {
     SnpSift filter \
     "( (exists ID) & (ID =~ 'rs') & \${isHet} ) | \
     ( \${vaf} & \${isHet} & (countVariant() >= \${N}) ) \
-    ${params.snpsift.optional} \
+    ${args} \
     " > ${sample_id}.germline.vcf
 
     """
