@@ -3,8 +3,8 @@ nextflow.enable.dsl=2
 
 // Include modules 
 include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
-include { bgzip } from '../modules/nf-core/htslib/1.15/bgzip.nf'
-include { tabix } from '../modules/nf-core/htslib/1.15/tabix.nf'
+include { bgzip as bgzip1 ; bgzip as bgzip2 } from '../modules/nf-core/htslib/1.15/bgzip.nf'
+include { tabix as tabix1 ; tabix as tabix2 } from '../modules/nf-core/htslib/1.15/tabix.nf'
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 
 
@@ -32,8 +32,8 @@ workflow ShortVariants {
                 )
             }
         SnpSift(ch_snpsift_input)
-        bgzip( SnpSift.out )
-        tabix( bgzip.out )
+        bgzip1( SnpSift.out )
+        tabix1( bgzip1.out )
 
 
         // SMuRF + bgzip + tabix 
@@ -58,7 +58,6 @@ workflow ShortVariants {
                     error "ERROR [SMuRF Channel]: No sample with sample_type == 'normal' found for donor '${donor_id}'. " +
                         "Available samples: ${metas.collect { "${it.id} (sample_type: ${it.sample_type})" }}"
                 }
-
                 def bulk_name = normal_meta.id // Extract exact normal sample ID
 
                 tuple(
@@ -72,32 +71,14 @@ workflow ShortVariants {
                     bulk_name             // val(bulk_name)      - String ID of normal sample
                 )
             } 
-        /*ch_grouped_bams = bams
-            .map { meta, bam, bai ->
-                tuple(meta.run_id, meta.id, bam, bai, meta)
-            }
-            .groupTuple(by: 0)
-        ch_smurf_input = tabix.out
-            .join(ch_grouped_bams, by: 0) // Joins on run_id
-            .map { donor_id, germline_sample_id, germline_vcf, germline_tbi, bam_sample_ids, bam_files, bai_files, metas ->
-                def normal_meta = metas.find { it.sample_type == 'normal' } ?: ''
-                def bulk_name = normal_meta ? normal_meta.id : 'PMC21586MSCBULK'
-                tuple(
-                    donor_id,             // val(run_id)
-                    germline_sample_id,   // val(germline_sample_id)
-                    germline_vcf,         // path(germline_vcf)
-                    germline_tbi,         // path(germline_tbi)
-                    bam_sample_ids,       // val(bam_sample_ids) - List of IDs
-                    bam_files,            // path(bam_files)     - List of BAM paths
-                    bai_files,            // path(bai_files)     - List of BAI paths
-                    bulk_name    // val(bulk_names)     - List of names/types
-                )
-            }
-        */
-        ch_grouped_bams.view()
-        input_vcfs.view()
-        ch_smurf_input.view { "SMURF INPUT: $it" }
         smurf(ch_smurf_input, config)
+        bgzip2( smurf.out.smurf_filtered_single_vcf
+            .transpose()
+            .map{ donor_id, somatic_vcf ->
+                    def sample_id = somatic_vcf.getName().toString().replaceAll(/.SMuRF.filtered.vcf$/, '')
+                [ donor_id, sample_id, somatic_vcf ]
+            })
+        tabix2( bgzip2.out )
         
         //bams.view()
         
