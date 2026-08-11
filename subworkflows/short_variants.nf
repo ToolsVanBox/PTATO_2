@@ -44,6 +44,9 @@ workflow ShortVariants {
             }
             .groupTuple(by: 0)
         ch_smurf_input = input_vcfs // tabix.out
+            .map { meta, vcf, tbi->
+                tuple(meta.run_id, meta.id, vcf, tbi)
+                }
             .join(ch_grouped_bams, by: 0) // Joins on donor_id / run_id
             .map { donor_id, germline_sample_id, germline_vcf, germline_tbi, bam_sample_ids, bam_files, bai_files, metas ->
                 
@@ -91,6 +94,8 @@ workflow ShortVariants {
                 )
             }
         */
+        ch_grouped_bams.view()
+        input_vcfs.view()
         ch_smurf_input.view { "SMURF INPUT: $it" }
         smurf(ch_smurf_input, config)
         
