@@ -6,6 +6,7 @@ include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
 include { bgzip as bgzip1 ; bgzip as bgzip2 } from '../modules/nf-core/htslib/1.15/bgzip.nf'
 include { tabix as tabix1 ; tabix as tabix2 } from '../modules/nf-core/htslib/1.15/tabix.nf'
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
+include { shapeit } from '../modules/local/ShortVariants/shapeit_4_2_2/main' 
 
 
 workflow ShortVariants {
@@ -52,7 +53,6 @@ workflow ShortVariants {
                 
                 // Strictly match on sample_type == 'normal'
                 def normal_meta = metas.find { it.sample_type == 'normal' }
-                
                 // Crash with an explicit Nextflow error if no normal sample is declared in metadata
                 if (!normal_meta) {
                     error "ERROR [SMuRF Channel]: No sample with sample_type == 'normal' found for donor '${donor_id}'. " +
@@ -80,16 +80,16 @@ workflow ShortVariants {
             })
         tabix2( bgzip2.out )
         
-        //bams.view()
-        
-        /*def config = file( params.smurf.config, checkIfExists: true )
-        input_SMuRF = input_vcfs
-            .join( bams, by: [0] )
-            .join( channel.from( params.bulk_names ).groupTuple( by: [0] ) )
-        input_SMuRF.view()
-        */
 
         // abtables 
+        def chr_maps = channel.value( file("${params.shapeit.maps}/*gmap.gz") )
+        def chr_ref = channel.value( file("${params.shapeit.reference}/*") )
+        chroms_file = file(params.shapeit.chroms)
+        chroms = chroms_file.readLines()
+        input_germline_vcfs_chroms = tabix1.out.combine( chroms )
+        shapeit( input_germline_vcfs_chroms, chr_ref, chr_maps )
+        
+        
         // walker
         // context beds 
         // features 
@@ -99,7 +99,6 @@ workflow ShortVariants {
         // get germline vcf? 
         
         
-        //input_vcfs.view()
 
 
         // ToDo: 
@@ -107,4 +106,7 @@ workflow ShortVariants {
         // Change bgzip and tabix with nf-core versions
         // Lower resources for snpsift? 
         // Will this workflow be to big?
+        // Update shapit? 
+            // Shapit 4 vs 5 
+            // eagle2?
 }
