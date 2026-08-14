@@ -4,9 +4,10 @@ nextflow.enable.dsl=2
 // Include modules 
 include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
 include { bgzip as bgzip1 ; bgzip as bgzip2 } from '../modules/nf-core/htslib/1.15/bgzip.nf'
-include { tabix as tabix1 ; tabix as tabix2 } from '../modules/nf-core/htslib/1.15/tabix.nf'
+include { tabix as tabix1 ; tabix as tabix2 ; tabix as tabix3 } from '../modules/nf-core/htslib/1.15/tabix.nf'
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main' 
+include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
 
 
 workflow ShortVariants {
@@ -88,6 +89,29 @@ workflow ShortVariants {
         chroms = chroms_file.readLines()
         input_germline_vcfs_chroms = tabix1.out.combine( chroms )
         shapeit( input_germline_vcfs_chroms, chr_ref, chr_maps )
+        tabix3( shapeit.out
+            .map{ donor_id, sample_id, _chrom, phased_vcf ->
+            [ donor_id, sample_id, phased_vcf ]
+            } )
+        phased_vcfs = tabix3.out
+            .map{ donor_id, sample_id, vcf_gz, vcf_tbi ->
+            def vcf_name = vcf_gz.getName()
+            //tbi_name = vcf_tbi.getName()
+            //vcf_gz = vcf_gz.copyTo("${params.out_dir}/intermediate/short_variants/shapeit/${donor_id}/${vcf_name}")
+            //vcf_tbi = vcf_tbi.copyTo("${params.out_dir}/intermediate/short_variants/shapeit/${donor_id}/${tbi_name}")
+            def m = vcf_name =~ /.+\.(.+?)\.phased.vcf.gz/
+            def chrom = m[0][1]
+            [ donor_id, sample_id, chrom, vcf_gz, vcf_tbi ]
+            }
+        AB_input = phased_vcfs
+            .combine( tabix3.out, by: 0 )
+            .combine( tabix2.out, by: 0 )
+            .map{
+            donor_id, phased_sample_id, chrom, phased_vcf_gz, phased_tbi, germline_sample_id, germline_vcf_gz, germline_tbi, somatic_sample_id, somatic_vcf_gz, somatic_tbi ->
+            [ donor_id, somatic_sample_id, chrom, phased_vcf_gz, phased_tbi, germline_vcf_gz, germline_tbi, somatic_vcf_gz, somatic_tbi ]
+            }
+        createABtable(AB_input)
+
         
         
         // walker
