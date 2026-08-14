@@ -6,7 +6,7 @@ include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
 include { bgzip as bgzip1 ; bgzip as bgzip2 } from '../modules/nf-core/htslib/1.15/bgzip.nf'
 include { tabix as tabix1 ; tabix as tabix2 } from '../modules/nf-core/htslib/1.15/tabix.nf'
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
-include { shapeit } from '../modules/local/ShortVariants/shapeit_4_2_2/main' 
+include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main' 
 
 
 workflow ShortVariants {
