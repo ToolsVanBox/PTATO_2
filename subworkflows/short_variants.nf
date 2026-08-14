@@ -83,8 +83,8 @@ workflow ShortVariants {
         
 
         // abtables 
-        def chr_maps = channel.value( file("${params.shapeit.maps}/*gmap.gz") )
-        def chr_ref = channel.value( file("${params.shapeit.reference}/*") )
+        def chr_maps = channel.value( files("${params.shapeit.maps}/*gmap.gz") )
+        def chr_ref = channel.value( files("${params.shapeit.reference}/*") )
         chroms_file = file(params.shapeit.chroms)
         chroms = chroms_file.readLines()
         input_germline_vcfs_chroms = tabix1.out.combine( chroms )
