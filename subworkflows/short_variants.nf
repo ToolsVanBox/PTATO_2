@@ -104,7 +104,7 @@ workflow ShortVariants {
             [ donor_id, sample_id, chrom, vcf_gz, vcf_tbi ]
             }
         AB_input = phased_vcfs
-            .combine( tabix3.out, by: 0 )
+            .combine( tabix1.out, by: 0 )
             .combine( tabix2.out, by: 0 )
             .map{
             donor_id, phased_sample_id, chrom, phased_vcf_gz, phased_tbi, germline_sample_id, germline_vcf_gz, germline_tbi, somatic_sample_id, somatic_vcf_gz, somatic_tbi ->
