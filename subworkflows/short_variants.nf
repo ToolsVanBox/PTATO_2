@@ -10,6 +10,8 @@ include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main'
 include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
 include { mergeABtable } from '../modules/local/ShortVariants/ABtables/MergeABtables/main' 
 include { walker } from '../modules/local/ShortVariants/Walker/2.2.0/main' 
+include { bgzip as bgzip_htslib } from '../modules/nf-core/htslib/1.15/bgzip.nf' 
+include { tabix as tabix_htslib } from '../modules/nf-core/htslib/1.15/tabix.nf' 
 
 
 workflow ShortVariants {
@@ -109,7 +111,7 @@ workflow ShortVariants {
             .combine( tabix1.out, by: 0 )
             .combine( tabix2.out, by: 0 )
             .map{
-            donor_id, phased_sample_id, chrom, phased_vcf_gz, phased_tbi, germline_sample_id, germline_vcf_gz, germline_tbi, somatic_sample_id, somatic_vcf_gz, somatic_tbi ->
+            donor_id, _phased_sample_id, chrom, phased_vcf_gz, phased_tbi, _germline_sample_id, germline_vcf_gz, germline_tbi, somatic_sample_id, somatic_vcf_gz, somatic_tbi ->
             [ donor_id, somatic_sample_id, chrom, phased_vcf_gz, phased_tbi, germline_vcf_gz, germline_tbi, somatic_vcf_gz, somatic_tbi ]
             }
         createABtable(AB_input)
@@ -126,6 +128,12 @@ workflow ShortVariants {
             .join( ch_grouped_bams2, by: [0] )
             .combine( tabix2.out, by: [0] )
         walker(input_walker)
+        bgzip_htslib( walker.out
+            .map{ donor_id, sample_id, walker_vcf, _walker_bed, _walker_txt ->
+                [ donor_id, sample_id, walker_vcf ]
+            }
+        )
+        tabix_htslib( bgzip_htslib.out )
 
 
         // context beds 
