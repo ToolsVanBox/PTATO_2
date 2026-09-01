@@ -8,6 +8,7 @@ include { tabix as tabix1 ; tabix as tabix2 ; tabix as tabix3 } from '../modules
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main' 
 include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
+include { mergeABtable } from '../modules/local/ShortVariants/ABtables/MergeABtables/main' 
 
 
 workflow ShortVariants {
@@ -111,7 +112,7 @@ workflow ShortVariants {
             [ donor_id, somatic_sample_id, chrom, phased_vcf_gz, phased_tbi, germline_vcf_gz, germline_tbi, somatic_vcf_gz, somatic_tbi ]
             }
         createABtable(AB_input)
-
+        mergeABtable(createABtable.out.groupTuple( by: [0,1] ))
         
         
         // walker
