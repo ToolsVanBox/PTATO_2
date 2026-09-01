@@ -12,6 +12,8 @@ include { mergeABtable } from '../modules/local/ShortVariants/ABtables/MergeABta
 include { walker } from '../modules/local/ShortVariants/Walker/2.2.0/main' 
 include { bgzip as bgzip_htslib } from '../modules/nf-core/htslib/1.15/bgzip.nf' 
 include { tabix as tabix_htslib } from '../modules/nf-core/htslib/1.15/tabix.nf' 
+include { getContext } from '../modules/local/ShortVariants/getContext/main' 
+include { sort } from '../modules/local/ShortVariants/bedtools/sort/main' 
 
 
 workflow ShortVariants {
@@ -137,6 +139,10 @@ workflow ShortVariants {
 
 
         // context beds 
+        getContext(tabix2.out)
+        sort(getContext.out)
+
+
         // features 
         // intersect 
         // groupby 
@@ -154,4 +160,5 @@ workflow ShortVariants {
         // Update shapit? 
             // Shapit 4 vs 5 
             // eagle2?
+        // Get bedtools to be nf-core 
 }
