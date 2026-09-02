@@ -17,6 +17,8 @@ include { sort } from '../modules/local/ShortVariants/bedtools/sort/main'
 include { closest } from '../modules/local/ShortVariants/bedtools/closest/main' 
 include { groupby as groupby1; groupby as groupby2  } from '../modules/local/ShortVariants/bedtools/groupby/main' 
 include { intersect } from '../modules/local/ShortVariants/bedtools/intersect/main'
+include { intersectAll } from '../modules/local/ShortVariants/bedtools/intersectAll/main'
+include { groupbyAll } from '../modules/local/ShortVariants/bedtools/groupbyAll/main'
 
 
 workflow ShortVariants {
@@ -159,7 +161,14 @@ workflow ShortVariants {
         intersect( intersect_input_files )
         groupby2( intersect.out )
 
+
         // groupby 
+        merged_features = groupby2.out.groupTuple( by: [0,1] ).join( groupby1.out.groupTuple( by: [0,1] ), by: [0,1] )
+        input_files = sort.out.join(merged_features, by: [0,1] )
+        intersectAll( input_files )
+        groupbyAll( intersectAll.out )
+        
+
         // indels + merge 
         // get germline vcf? 
         
@@ -175,5 +184,7 @@ workflow ShortVariants {
             // Shapit 4 vs 5 
             // eagle2?
         // Get bedtools to be nf-core 
-             // How does this handle the additional files? 
+            // How does this handle the additional files? 
+            // Do the restarts work correctly for these steps? 
+        // Metro flow? 
 }
