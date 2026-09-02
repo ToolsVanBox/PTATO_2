@@ -15,7 +15,8 @@ include { tabix as tabix_htslib } from '../modules/nf-core/htslib/1.15/tabix.nf'
 include { getContext } from '../modules/local/ShortVariants/getContext/main' 
 include { sort } from '../modules/local/ShortVariants/bedtools/sort/main' 
 include { closest } from '../modules/local/ShortVariants/bedtools/closest/main' 
-include { groupby } from '../modules/local/ShortVariants/bedtools/groupby/main' 
+include { groupby as groupby1; groupby as groupby2  } from '../modules/local/ShortVariants/bedtools/groupby/main' 
+include { intersect } from '../modules/local/ShortVariants/bedtools/intersect/main'
 
 
 workflow ShortVariants {
@@ -149,10 +150,15 @@ workflow ShortVariants {
         closest_features = channel.from( params.features.closest )
         closest_input_files = sort.out.combine( closest_features )
         closest( closest_input_files )
-        groupby( closest.out )
+        groupby1( closest.out )
 
 
         // intersect 
+        intersect_features = channel.from( params.features.intersect )
+        intersect_input_files = sort.out.combine( intersect_features ) 
+        intersect( intersect_input_files )
+        groupby2( intersect.out )
+
         // groupby 
         // indels + merge 
         // get germline vcf? 
@@ -169,4 +175,5 @@ workflow ShortVariants {
             // Shapit 4 vs 5 
             // eagle2?
         // Get bedtools to be nf-core 
+             // How does this handle the additional files? 
 }
