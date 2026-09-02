@@ -14,6 +14,8 @@ include { bgzip as bgzip_htslib } from '../modules/nf-core/htslib/1.15/bgzip.nf'
 include { tabix as tabix_htslib } from '../modules/nf-core/htslib/1.15/tabix.nf' 
 include { getContext } from '../modules/local/ShortVariants/getContext/main' 
 include { sort } from '../modules/local/ShortVariants/bedtools/sort/main' 
+include { closest } from '../modules/local/ShortVariants/bedtools/closest/main' 
+include { groupby } from '../modules/local/ShortVariants/bedtools/groupby/main' 
 
 
 workflow ShortVariants {
@@ -144,6 +146,12 @@ workflow ShortVariants {
 
 
         // features 
+        closest_features = channel.from( params.features.closest )
+        closest_input_files = sort.out.combine( closest_features )
+        closest( closest_input_files )
+        groupby( closest.out )
+
+
         // intersect 
         // groupby 
         // indels + merge 
