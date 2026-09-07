@@ -19,6 +19,7 @@ include { groupby as groupby1; groupby as groupby2  } from '../modules/local/Sho
 include { intersect } from '../modules/local/ShortVariants/bedtools/intersect/main'
 include { intersectAll } from '../modules/local/ShortVariants/bedtools/intersectAll/main'
 include { groupbyAll } from '../modules/local/ShortVariants/bedtools/groupbyAll/main'
+include { SplitVcfs } from '../modules/local/ShortVariants/GATK/4.2.6.1/splitVCF/main'
 
 
 workflow ShortVariants {
@@ -167,7 +168,9 @@ workflow ShortVariants {
         input_files = sort.out.join(merged_features, by: [0,1] )
         intersectAll( input_files )
         groupbyAll( intersectAll.out )
-        
+
+        // split VCFs 
+        SplitVcfs( tabix1.out )
 
         // indels + merge 
         // get germline vcf? 
