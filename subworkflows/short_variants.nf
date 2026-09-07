@@ -10,8 +10,8 @@ include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main'
 include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
 include { mergeABtable } from '../modules/local/ShortVariants/ABtables/MergeABtables/main' 
 include { walker } from '../modules/local/ShortVariants/Walker/2.2.0/main' 
-include { bgzip as bgzip_htslib } from '../modules/nf-core/htslib/1.15/bgzip.nf' 
-include { tabix as tabix_htslib } from '../modules/nf-core/htslib/1.15/tabix.nf' 
+include { bgzip as bgzip_htslib; bgzip as bgzip_htslib2 } from '../modules/nf-core/htslib/1.15/bgzip.nf' 
+include { tabix as tabix_htslib; tabix as tabix_htslib2 } from '../modules/nf-core/htslib/1.15/tabix.nf' 
 include { getContext } from '../modules/local/ShortVariants/getContext/main' 
 include { sort } from '../modules/local/ShortVariants/bedtools/sort/main' 
 include { closest } from '../modules/local/ShortVariants/bedtools/closest/main' 
@@ -20,6 +20,7 @@ include { intersect } from '../modules/local/ShortVariants/bedtools/intersect/ma
 include { intersectAll } from '../modules/local/ShortVariants/bedtools/intersectAll/main'
 include { groupbyAll } from '../modules/local/ShortVariants/bedtools/groupbyAll/main'
 include { SplitVcfs } from '../modules/local/ShortVariants/GATK/4.2.6.1/splitVCF/main'
+include { excludeIndels } from '../modules/local/ShortVariants/excludeIndels/main'
 
 
 workflow ShortVariants {
@@ -172,7 +173,23 @@ workflow ShortVariants {
         // split VCFs 
         SplitVcfs( tabix1.out )
 
-        // indels + merge 
+        // indels 
+        excludeindellist = channel.value( files("${params.resource_dir}/resources/hg38/indels/excludeindellist/PTA_Indel_ExcludeIndellist_normNoGTrenamed.vcf.gz"))
+        somatic_indel_vcfs = SplitVcfs.out
+            .map{
+                donor_id, sample_id, _snv_vcf, _snv_tbi, indel_vcf, indel_tbi ->
+                [donor_id, sample_id, indel_vcf, indel_tbi]
+            }
+        indel_input_files = somatic_indel_vcfs
+            .combine( sort.out, by: [0,1] )
+            .combine( excludeindellist )
+        excludeIndels( indel_input_files )
+        bgzip2( excludeIndels.out )
+        tabix2( bgzip2.out )
+        
+        
+        // + merge 
+
         // get germline vcf? 
         
         
