@@ -184,8 +184,8 @@ workflow ShortVariants {
             .combine( sort.out, by: [0,1] )
             .combine( excludeindellist )
         excludeIndels( indel_input_files )
-        bgzip2( excludeIndels.out )
-        tabix2( bgzip2.out )
+        bgzip_htslib2( excludeIndels.out )
+        tabix_htslib2( bgzip_htslib2.out )
         
         
         // + merge 
