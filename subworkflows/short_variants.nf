@@ -23,6 +23,7 @@ include { SplitVcfs } from '../modules/local/ShortVariants/GATK/4.2.6.1/splitVCF
 include { excludeIndels } from '../modules/local/ShortVariants/excludeIndels/main'
 include { createSnvRfTable } from '../modules/local/ShortVariants/createRFtable/SNV/main'
 include { test_snv_rf } from '../modules/local/ShortVariants/test_rf/main'
+include { ptatoCutoff } from '../modules/local/ShortVariants/PTATO/cutoff/main'
 
 
 workflow ShortVariants {
@@ -202,6 +203,10 @@ workflow ShortVariants {
         test_snv_rf( input_test_snv_rf, rf_rds )
         bgzip_htslib3( test_snv_rf.out )
         tabix_htslib3( bgzip_htslib3.out )
+
+        input_ptato_cutoff = tabix_htslib3.out
+            .join( tabix_htslib.out, by: [0,1] )
+        ptatoCutoff( input_ptato_cutoff )
         
         
         // + merge 
