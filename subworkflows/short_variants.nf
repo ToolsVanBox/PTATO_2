@@ -21,6 +21,7 @@ include { intersectAll } from '../modules/local/ShortVariants/bedtools/intersect
 include { groupbyAll } from '../modules/local/ShortVariants/bedtools/groupbyAll/main'
 include { SplitVcfs } from '../modules/local/ShortVariants/GATK/4.2.6.1/splitVCF/main'
 include { excludeIndels } from '../modules/local/ShortVariants/excludeIndels/main'
+include { createSnvRfTable } from '../modules/local/ShortVariants/createRFtable/SNV/main'
 
 
 workflow ShortVariants {
@@ -186,6 +187,10 @@ workflow ShortVariants {
         excludeIndels( indel_input_files )
         bgzip_htslib2( excludeIndels.out )
         tabix_htslib2( bgzip_htslib2.out )
+        
+
+        // SNV 
+        createSnvRfTable( mergeABtable.out.combine( groupbyAll.out, by: [0,1] ) )
         
         
         // + merge 
