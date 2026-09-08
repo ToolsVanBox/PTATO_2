@@ -10,8 +10,8 @@ include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main'
 include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
 include { mergeABtable } from '../modules/local/ShortVariants/ABtables/MergeABtables/main' 
 include { walker } from '../modules/local/ShortVariants/Walker/2.2.0/main' 
-include { bgzip as bgzip_htslib; bgzip as bgzip_htslib2 } from '../modules/nf-core/htslib/1.15/bgzip.nf' 
-include { tabix as tabix_htslib; tabix as tabix_htslib2 } from '../modules/nf-core/htslib/1.15/tabix.nf' 
+include { bgzip as bgzip_htslib; bgzip as bgzip_htslib2; bgzip as bgzip_htslib3 } from '../modules/nf-core/htslib/1.15/bgzip.nf' 
+include { tabix as tabix_htslib; tabix as tabix_htslib2; tabix as tabix_htslib3 } from '../modules/nf-core/htslib/1.15/tabix.nf' 
 include { getContext } from '../modules/local/ShortVariants/getContext/main' 
 include { sort } from '../modules/local/ShortVariants/bedtools/sort/main' 
 include { closest } from '../modules/local/ShortVariants/bedtools/closest/main' 
@@ -22,6 +22,7 @@ include { groupbyAll } from '../modules/local/ShortVariants/bedtools/groupbyAll/
 include { SplitVcfs } from '../modules/local/ShortVariants/GATK/4.2.6.1/splitVCF/main'
 include { excludeIndels } from '../modules/local/ShortVariants/excludeIndels/main'
 include { createSnvRfTable } from '../modules/local/ShortVariants/createRFtable/SNV/main'
+include { test_snv_rf } from '../modules/local/ShortVariants/test_rf/main'
 
 
 workflow ShortVariants {
@@ -190,7 +191,17 @@ workflow ShortVariants {
         
 
         // SNV 
+        somatic_snv_vcfs = SplitVcfs.out
+            .map{
+                donor_id, sample_id, snv_vcf, snv_tbi, _indel_vcf, _indel_tbi ->
+                [donor_id, sample_id, snv_vcf, snv_tbi]
+            }
         createSnvRfTable( mergeABtable.out.combine( groupbyAll.out, by: [0,1] ) )
+        input_test_snv_rf = somatic_snv_vcfs.combine( createSnvRfTable.out, by: [0,1] )
+        def rf_rds = file( params.snvs.rf_rds, checkIfExists: true )
+        test_snv_rf( input_test_snv_rf, rf_rds )
+        bgzip_htslib3( test_snv_rf.out )
+        tabix_htslib3( bgzip_htslib3.out )
         
         
         // + merge 
