@@ -198,7 +198,7 @@ workflow ShortVariants {
             }
         createSnvRfTable( mergeABtable.out.combine( groupbyAll.out, by: [0,1] ) )
         input_test_snv_rf = somatic_snv_vcfs.combine( createSnvRfTable.out, by: [0,1] )
-        def rf_rds = file( params.snvs.rf_rds, checkIfExists: true )
+        def rf_rds = file( "${params.resource_dir}/resources/hg38/snvs/randomforest/randomforest_v1.0.0.rds}", checkIfExists: true )
         test_snv_rf( input_test_snv_rf, rf_rds )
         bgzip_htslib3( test_snv_rf.out )
         tabix_htslib3( bgzip_htslib3.out )
@@ -223,4 +223,5 @@ workflow ShortVariants {
             // How does this handle the additional files? 
             // Do the restarts work correctly for these steps? 
         // Metro flow? 
+        // Remove the files and place them correctly in a config file 
 }
