@@ -24,6 +24,7 @@ include { excludeIndels } from '../modules/local/ShortVariants/excludeIndels/mai
 include { createSnvRfTable } from '../modules/local/ShortVariants/createRFtable/SNV/main'
 include { test_snv_rf } from '../modules/local/ShortVariants/test_rf/main'
 include { ptatoCutoff } from '../modules/local/ShortVariants/PTATO/cutoff/main'
+include { ptatoFilter } from '../modules/local/ShortVariants/PTATO/filter/main'
 
 
 workflow ShortVariants {
@@ -207,6 +208,17 @@ workflow ShortVariants {
         input_ptato_cutoff = tabix_htslib3.out
             .join( tabix_htslib.out, by: [0,1] )
         ptatoCutoff( input_ptato_cutoff )
+        input_ptato_filter = ptatoCutoff.out
+            .map{ donor_id, sample_id, _ptato_table, ptaprob_cutoff ->
+                [ donor_id, sample_id, ptaprob_cutoff ]
+            }
+            .join( tabix_htslib3.out, by: [0,1] )
+            .join( tabix_htslib.out, by: [0,1] )
+        ptatoFilter(input_ptato_filter)
+
+
+        input_ptato_cutoff.view()
+        input_ptato_filter.view()
         
         
         // + merge 
