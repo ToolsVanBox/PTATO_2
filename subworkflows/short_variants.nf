@@ -175,7 +175,7 @@ workflow ShortVariants {
         groupbyAll( intersectAll.out )
 
         // split VCFs 
-        SplitVcfs( tabix1.out )
+        SplitVcfs( tabix2.out )
 
         // indels 
         excludeindellist = channel.value( files("${params.resource_dir}/resources/hg38/indels/excludeindellist/PTA_Indel_ExcludeIndellist_normNoGTrenamed.vcf.gz"))
@@ -190,7 +190,7 @@ workflow ShortVariants {
         excludeIndels( indel_input_files )
         bgzip_htslib2( excludeIndels.out )
         tabix_htslib2( bgzip_htslib2.out )
-        
+        /*
 
         // SNV 
         somatic_snv_vcfs = SplitVcfs.out
@@ -219,7 +219,7 @@ workflow ShortVariants {
 
         input_ptato_cutoff.view()
         input_ptato_filter.view()
-        
+        */
         
         // + merge 
 

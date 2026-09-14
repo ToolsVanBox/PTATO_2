@@ -4,7 +4,7 @@ process smurf {
   label 'SMuRF_3_0_2'
     
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'docker://vanboxtelbioinformatics/smurf:3.0.4':
+        'docker://vanboxtelbioinformatics/smurf:3.0.5':
         params.artifact_registry_path + '/smurf:3.0.5' }"
   
   input:
