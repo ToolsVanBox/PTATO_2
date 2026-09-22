@@ -190,7 +190,6 @@ workflow ShortVariants {
         excludeIndels( indel_input_files )
         bgzip_htslib2( excludeIndels.out )
         tabix_htslib2( bgzip_htslib2.out )
-        /*
 
         // SNV 
         somatic_snv_vcfs = SplitVcfs.out
@@ -198,8 +197,13 @@ workflow ShortVariants {
                 donor_id, sample_id, snv_vcf, snv_tbi, _indel_vcf, _indel_tbi ->
                 [donor_id, sample_id, snv_vcf, snv_tbi]
             }
+        mergeABtable.out.view()
+        groupbyAll.out.view()
         createSnvRfTable( mergeABtable.out.combine( groupbyAll.out, by: [0,1] ) )
+        createSnvRfTable.out.view()
+        somatic_snv_vcfs.view()
         input_test_snv_rf = somatic_snv_vcfs.combine( createSnvRfTable.out, by: [0,1] )
+        input_test_snv_rf.view()
         def rf_rds = file( "${params.resource_dir}/resources/hg38/snvs/randomforest/randomforest_v1.0.0.rds", checkIfExists: true )
         test_snv_rf( input_test_snv_rf, rf_rds )
         bgzip_htslib3( test_snv_rf.out )
@@ -219,7 +223,6 @@ workflow ShortVariants {
 
         input_ptato_cutoff.view()
         input_ptato_filter.view()
-        */
         
         // + merge 
 
