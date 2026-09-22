@@ -3,8 +3,8 @@ nextflow.enable.dsl=2
 
 // Include modules 
 include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
-include { bgzip as SnpSift_bgzip ; bgzip as smurf_bgzip } from '../modules/nf-core/htslib/1.15/bgzip.nf'
-include { tabix as SnpSift_tabix ; tabix as smurf_tabix ; tabix as shapeit_tabix } from '../modules/nf-core/htslib/1.15/tabix.nf'
+include { bgzip as SnpSift_bgzip ; bgzip as smurf_bgzip; bgzip as intersectPTATO_bgzip } from '../modules/nf-core/htslib/1.15/bgzip.nf'
+include { tabix as SnpSift_tabix ; tabix as smurf_tabix ; tabix as shapeit_tabix; tabix as intersectPTATO_tabix } from '../modules/nf-core/htslib/1.15/tabix.nf'
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main' 
 include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
@@ -25,6 +25,7 @@ include { createSnvRfTable } from '../modules/local/ShortVariants/createRFtable/
 include { test_snv_rf } from '../modules/local/ShortVariants/test_rf/main'
 include { ptatoCutoff } from '../modules/local/ShortVariants/PTATO/cutoff/main'
 include { ptatoFilter } from '../modules/local/ShortVariants/PTATO/filter/main'
+include { intersectPTATO } from '../modules/local/ShortVariants/bedtools/intersectPTATO/main'
 
 
 workflow ShortVariants {
@@ -213,7 +214,22 @@ workflow ShortVariants {
         ptatoFilter(input_ptato_filter)
 
 
-        
+        // Intersect ptato 
+        ptato_combined_vcfs = test_snv_rf_tabix_htslib.out.combine( ptatoFilter.out, by: [0,1])
+        snvs_ptato_vcfs = ptato_combined_vcfs.map{ donor_id, sample_id, ptato_vcfs, ptato_tbi , _ptato_filtered_vcfs, _ptato_filtered_tbi, _ptato_table ->
+          [ donor_id, sample_id, ptato_vcfs, ptato_tbi ]
+        }
+        input_intersect_vcfs = input_vcfs
+            .combine(
+                snvs_ptato_vcfs
+                .join( excludeIndels_tabix_htslib.out )
+                .groupTuple( by: [0] )
+            , by: [0] )
+        input_intersect_vcfs.view()
+        intersectPTATO( input_intersect_vcfs )
+        intersectPTATO_bgzip( intersectPTATO.out )
+        intersectPTATO_tabix( intersectPTATO_bgzip.out )
+
         // + merge 
 
         // get germline vcf? 
