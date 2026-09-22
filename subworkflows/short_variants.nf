@@ -3,15 +3,15 @@ nextflow.enable.dsl=2
 
 // Include modules 
 include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
-include { bgzip as bgzip1 ; bgzip as bgzip2 } from '../modules/nf-core/htslib/1.15/bgzip.nf'
-include { tabix as tabix1 ; tabix as tabix2 ; tabix as tabix3 } from '../modules/nf-core/htslib/1.15/tabix.nf'
+include { bgzip as SnpSift_bgzip ; bgzip as smurf_bgzip } from '../modules/nf-core/htslib/1.15/bgzip.nf'
+include { tabix as SnpSift_tabix ; tabix as smurf_tabix ; tabix as shapeit_tabix } from '../modules/nf-core/htslib/1.15/tabix.nf'
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main' 
 include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
 include { mergeABtable } from '../modules/local/ShortVariants/ABtables/MergeABtables/main' 
 include { walker } from '../modules/local/ShortVariants/Walker/2.2.0/main' 
-include { bgzip as bgzip_htslib; bgzip as bgzip_htslib2; bgzip as bgzip_htslib3 } from '../modules/nf-core/htslib/1.15/bgzip.nf' 
-include { tabix as tabix_htslib; tabix as tabix_htslib2; tabix as tabix_htslib3 } from '../modules/nf-core/htslib/1.15/tabix.nf' 
+include { bgzip as walker_bgzip_htslib; bgzip as excludeIndels_bgzip_htslib; bgzip as test_snv_rf_bgzip_htslib } from '../modules/nf-core/htslib/1.15/bgzip.nf' 
+include { tabix as walker_tabix_htslib; tabix as excludeIndels_tabix_htslib; tabix as test_snv_rf_tabix_htslib } from '../modules/nf-core/htslib/1.15/tabix.nf' 
 include { getContext } from '../modules/local/ShortVariants/getContext/main' 
 include { sort } from '../modules/local/ShortVariants/bedtools/sort/main' 
 include { closest } from '../modules/local/ShortVariants/bedtools/closest/main' 
@@ -51,8 +51,8 @@ workflow ShortVariants {
                 )
             }
         SnpSift(ch_snpsift_input)
-        bgzip1( SnpSift.out )
-        tabix1( bgzip1.out )
+        SnpSift_bgzip( SnpSift.out )
+        SnpSift_tabix( SnpSift_bgzip.out )
 
 
         // SMuRF + bgzip + tabix 
@@ -90,13 +90,13 @@ workflow ShortVariants {
                 )
             } 
         smurf(ch_smurf_input, config)
-        bgzip2( smurf.out.smurf_filtered_single_vcf
+        smurf_bgzip( smurf.out.smurf_filtered_single_vcf
             .transpose()
             .map{ donor_id, somatic_vcf ->
                     def sample_id = somatic_vcf.getName().toString().replaceAll(/.SMuRF.filtered.vcf$/, '')
                 [ donor_id, sample_id, somatic_vcf ]
             })
-        tabix2( bgzip2.out )
+        smurf_tabix( smurf_bgzip.out )
         
 
         // abtables 
@@ -104,25 +104,22 @@ workflow ShortVariants {
         def chr_ref = channel.value( files("${params.shapeit.reference}/*") )
         chroms_file = file(params.shapeit.chroms)
         chroms = chroms_file.readLines()
-        input_germline_vcfs_chroms = tabix1.out.combine( chroms )
+        input_germline_vcfs_chroms = SnpSift_tabix.out.combine( chroms )
         shapeit( input_germline_vcfs_chroms, chr_ref, chr_maps )
-        tabix3( shapeit.out
+        shapeit_tabix( shapeit.out
             .map{ donor_id, sample_id, _chrom, phased_vcf ->
             [ donor_id, sample_id, phased_vcf ]
             } )
-        phased_vcfs = tabix3.out
+        phased_vcfs = shapeit_tabix.out
             .map{ donor_id, sample_id, vcf_gz, vcf_tbi ->
             def vcf_name = vcf_gz.getName()
-            //tbi_name = vcf_tbi.getName()
-            //vcf_gz = vcf_gz.copyTo("${params.out_dir}/intermediate/short_variants/shapeit/${donor_id}/${vcf_name}")
-            //vcf_tbi = vcf_tbi.copyTo("${params.out_dir}/intermediate/short_variants/shapeit/${donor_id}/${tbi_name}")
             def m = vcf_name =~ /.+\.(.+?)\.phased.vcf.gz/
             def chrom = m[0][1]
             [ donor_id, sample_id, chrom, vcf_gz, vcf_tbi ]
             }
         AB_input = phased_vcfs
-            .combine( tabix1.out, by: 0 )
-            .combine( tabix2.out, by: 0 )
+            .combine( SnpSift_tabix.out, by: 0 )
+            .combine( smurf_tabix.out, by: 0 )
             .map{
             donor_id, _phased_sample_id, chrom, phased_vcf_gz, phased_tbi, _germline_sample_id, germline_vcf_gz, germline_tbi, somatic_sample_id, somatic_vcf_gz, somatic_tbi ->
             [ donor_id, somatic_sample_id, chrom, phased_vcf_gz, phased_tbi, germline_vcf_gz, germline_tbi, somatic_vcf_gz, somatic_tbi ]
@@ -137,20 +134,20 @@ workflow ShortVariants {
                 tuple(meta.run_id, meta.id, bam, bai )
             }
             .groupTuple(by: 0)
-        input_walker = tabix1.out
+        input_walker = SnpSift_tabix.out
             .join( ch_grouped_bams2, by: [0] )
-            .combine( tabix2.out, by: [0] )
+            .combine( smurf_tabix.out, by: [0] )
         walker(input_walker)
-        bgzip_htslib( walker.out
+        walker_bgzip_htslib( walker.out
             .map{ donor_id, sample_id, walker_vcf, _walker_bed, _walker_txt ->
                 [ donor_id, sample_id, walker_vcf ]
             }
         )
-        tabix_htslib( bgzip_htslib.out )
+        walker_tabix_htslib( walker_bgzip_htslib.out )
 
 
         // context beds 
-        getContext(tabix2.out)
+        getContext(smurf_tabix.out)
         sort(getContext.out)
 
 
@@ -175,7 +172,7 @@ workflow ShortVariants {
         groupbyAll( intersectAll.out )
 
         // split VCFs 
-        SplitVcfs( tabix2.out )
+        SplitVcfs( smurf_tabix.out )
 
         // indels 
         excludeindellist = channel.value( files("${params.resource_dir}/resources/hg38/indels/excludeindellist/PTA_Indel_ExcludeIndellist_normNoGTrenamed.vcf.gz"))
@@ -188,8 +185,8 @@ workflow ShortVariants {
             .combine( sort.out, by: [0,1] )
             .combine( excludeindellist )
         excludeIndels( indel_input_files )
-        bgzip_htslib2( excludeIndels.out )
-        tabix_htslib2( bgzip_htslib2.out )
+        excludeIndels_bgzip_htslib( excludeIndels.out )
+        excludeIndels_tabix_htslib( excludeIndels_bgzip_htslib.out )
 
         // SNV 
         somatic_snv_vcfs = SplitVcfs.out
@@ -197,32 +194,25 @@ workflow ShortVariants {
                 donor_id, sample_id, snv_vcf, snv_tbi, _indel_vcf, _indel_tbi ->
                 [donor_id, sample_id, snv_vcf, snv_tbi]
             }
-        mergeABtable.out.view()
-        groupbyAll.out.view()
         createSnvRfTable( mergeABtable.out.combine( groupbyAll.out, by: [0,1] ) )
-        createSnvRfTable.out.view()
-        somatic_snv_vcfs.view()
         input_test_snv_rf = somatic_snv_vcfs.combine( createSnvRfTable.out, by: [0,1] )
-        input_test_snv_rf.view()
         def rf_rds = file( "${params.resource_dir}/resources/hg38/snvs/randomforest/randomforest_v1.0.0.rds", checkIfExists: true )
         test_snv_rf( input_test_snv_rf, rf_rds )
-        bgzip_htslib3( test_snv_rf.out )
-        tabix_htslib3( bgzip_htslib3.out )
+        test_snv_rf_bgzip_htslib( test_snv_rf.out )
+        test_snv_rf_tabix_htslib( test_snv_rf_bgzip_htslib.out )
 
-        input_ptato_cutoff = tabix_htslib3.out
-            .join( tabix_htslib.out, by: [0,1] )
+        input_ptato_cutoff = test_snv_rf_bgzip_htslib.out
+            .join( walker_tabix_htslib.out, by: [0,1] )
         ptatoCutoff( input_ptato_cutoff )
         input_ptato_filter = ptatoCutoff.out
             .map{ donor_id, sample_id, _ptato_table, ptaprob_cutoff ->
                 [ donor_id, sample_id, ptaprob_cutoff ]
             }
-            .join( tabix_htslib3.out, by: [0,1] )
-            .join( tabix_htslib.out, by: [0,1] )
+            .join( test_snv_rf_bgzip_htslib.out, by: [0,1] )
+            .join( walker_tabix_htslib.out, by: [0,1] )
         ptatoFilter(input_ptato_filter)
 
 
-        input_ptato_cutoff.view()
-        input_ptato_filter.view()
         
         // + merge 
 
