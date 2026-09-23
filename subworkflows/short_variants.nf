@@ -215,10 +215,13 @@ workflow ShortVariants {
 
 
         // Intersect ptato 
-        /*ptato_combined_vcfs = test_snv_rf_tabix_htslib.out.combine( ptatoFilter.out, by: [0,1])
+        test_snv_rf_tabix_htslib.out.view()
+        ptatoFilter.out.view()
+        ptato_combined_vcfs = test_snv_rf_tabix_htslib.out.combine( ptatoFilter.out, by: [0,1])
         snvs_ptato_vcfs = ptato_combined_vcfs.map{ donor_id, sample_id, ptato_vcfs, ptato_tbi , _ptato_filtered_vcfs, _ptato_filtered_tbi, _ptato_table ->
           [ donor_id, sample_id, ptato_vcfs, ptato_tbi ]
         }
+        snvs_ptato_vcfs.view()
         input_intersect_vcfs = input_vcfs
             .combine(
                 snvs_ptato_vcfs
@@ -229,7 +232,7 @@ workflow ShortVariants {
         intersectPTATO( input_intersect_vcfs )
         intersectPTATO_bgzip( intersectPTATO.out )
         intersectPTATO_tabix( intersectPTATO_bgzip.out )
-        */
+        //*/
 
         // + merge 
 
