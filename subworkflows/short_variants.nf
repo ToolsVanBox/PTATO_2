@@ -202,14 +202,14 @@ workflow ShortVariants {
         test_snv_rf_bgzip_htslib( test_snv_rf.out )
         test_snv_rf_tabix_htslib( test_snv_rf_bgzip_htslib.out )
 
-        input_ptato_cutoff = test_snv_rf_bgzip_htslib.out
+        input_ptato_cutoff = test_snv_rf_tabix_htslib.out
             .join( walker_tabix_htslib.out, by: [0,1] )
         ptatoCutoff( input_ptato_cutoff )
         input_ptato_filter = ptatoCutoff.out
             .map{ donor_id, sample_id, _ptato_table, ptaprob_cutoff ->
                 [ donor_id, sample_id, ptaprob_cutoff ]
             }
-            .join( test_snv_rf_bgzip_htslib.out, by: [0,1] )
+            .join( test_snv_rf_tabix_htslib.out, by: [0,1] )
             .join( walker_tabix_htslib.out, by: [0,1] )
         ptatoFilter(input_ptato_filter)
 
@@ -225,10 +225,10 @@ workflow ShortVariants {
                 .join( excludeIndels_tabix_htslib.out )
                 .groupTuple( by: [0] )
             , by: [0] )
-        input_intersect_vcfs.view()
-        intersectPTATO( input_intersect_vcfs )
-        intersectPTATO_bgzip( intersectPTATO.out )
-        intersectPTATO_tabix( intersectPTATO_bgzip.out )
+        //input_intersect_vcfs.view()
+        //intersectPTATO( input_intersect_vcfs )
+        //intersectPTATO_bgzip( intersectPTATO.out )
+        //intersectPTATO_tabix( intersectPTATO_bgzip.out )
 
         // + merge 
 
