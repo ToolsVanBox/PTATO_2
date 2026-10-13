@@ -3,8 +3,8 @@ nextflow.enable.dsl=2
 
 // Include modules 
 include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
-include { bgzip as SnpSift_bgzip ; bgzip as smurf_bgzip; bgzip as intersectPTATO_bgzip } from '../modules/nf-core/htslib/1.15/bgzip.nf'
-include { tabix as SnpSift_tabix ; tabix as smurf_tabix ; tabix as shapeit_tabix; tabix as intersectPTATO_tabix } from '../modules/nf-core/htslib/1.15/tabix.nf'
+include { bgzip as SnpSift_bgzip ; bgzip as smurf_bgzip; bgzip as intersectPTATO_bgzip; bgzip as ptatoFilter_bgzip } from '../modules/nf-core/htslib/1.15/bgzip.nf'
+include { tabix as SnpSift_tabix ; tabix as smurf_tabix ; tabix as shapeit_tabix; tabix as intersectPTATO_tabix; tabix as ptatoFilter_tabix } from '../modules/nf-core/htslib/1.15/tabix.nf'
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main' 
 include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
@@ -212,23 +212,31 @@ workflow ShortVariants {
             .join( test_snv_rf_tabix_htslib.out, by: [0,1] )
             .join( walker_tabix_htslib.out, by: [0,1] )
         ptatoFilter(input_ptato_filter)
+        // filtered VCF compressed + indexed, as in PTATO v1 (filter_ptato_vcfs.nf)
+        ptatoFilter_bgzip( ptatoFilter.out )
+        ptatoFilter_tabix( ptatoFilter_bgzip.out )
+        ptato_filtered_vcfs_tables = ptatoFilter_tabix.out
+            .join( ptatoCutoff.out.map{ donor_id, sample_id, ptato_table, _ptaprob_cutoff -> [ donor_id, sample_id, ptato_table ] }, by: [0,1] )
 
 
-        // Intersect ptato 
-        test_snv_rf_tabix_htslib.out.view()
-        ptatoFilter.out.view()
-        ptato_combined_vcfs = test_snv_rf_tabix_htslib.out.combine( ptatoFilter.out, by: [0,1])
+        // Intersect ptato
+        ptato_combined_vcfs = test_snv_rf_tabix_htslib.out.combine( ptato_filtered_vcfs_tables, by: [0,1])
         snvs_ptato_vcfs = ptato_combined_vcfs.map{ donor_id, sample_id, ptato_vcfs, ptato_tbi , _ptato_filtered_vcfs, _ptato_filtered_tbi, _ptato_table ->
           [ donor_id, sample_id, ptato_vcfs, ptato_tbi ]
         }
-        snvs_ptato_vcfs.view()
-        input_intersect_vcfs = input_vcfs
+        // input VCF keyed like the PTATO channels: [ donor_id (= run_id), sample_id, vcf, tbi ]
+        input_vcfs_keyed = input_vcfs
+            .map{ meta, vcf, tbi -> [ meta.run_id, meta.id, vcf, tbi ] }
+        // SNV and indel VCFs of the same cell side by side (sample id repeated for the indel id column),
+        // then all cells of the donor grouped
+        input_intersect_vcfs = input_vcfs_keyed
             .combine(
                 snvs_ptato_vcfs
-                .join( excludeIndels_tabix_htslib.out )
+                .join( excludeIndels_tabix_htslib.out, by: [0,1] )
+                .map{ donor_id, sample_id, snv_vcf, snv_tbi, indel_vcf, indel_tbi ->
+                    [ donor_id, sample_id, snv_vcf, snv_tbi, sample_id, indel_vcf, indel_tbi ] }
                 .groupTuple( by: [0] )
             , by: [0] )
-        input_intersect_vcfs.view()
         intersectPTATO( input_intersect_vcfs )
         intersectPTATO_bgzip( intersectPTATO.out )
         intersectPTATO_tabix( intersectPTATO_bgzip.out )
