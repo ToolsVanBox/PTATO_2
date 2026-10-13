@@ -14,12 +14,8 @@ process excludeIndels {
 
   script:
     """
-    host=\$(hostname)
-    echo \${host}
-
     excludeIndels.R ${indels_vcf} ${context_bed} ${exclude_vcf} ${sample_id}.indels.ptato.vcf
     """
-
   stub:
     """
     touch ${sample_id}.indels.ptato.vcf

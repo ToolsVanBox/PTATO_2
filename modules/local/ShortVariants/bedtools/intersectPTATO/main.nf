@@ -17,9 +17,6 @@ process intersectPTATO {
     b1 = ptato_snvs_vcfs ? ' -b ' + ptato_snvs_vcfs.join(' -b ') : ''
     b2 = ptato_indels_vcfs ? ' -b ' + ptato_indels_vcfs.join(' -b ') : ''
     """
-    host=\$(hostname)
-    echo \${host}
-
     bedtools \
     intersect \
     -a ${input_vcf} \
@@ -28,7 +25,6 @@ process intersectPTATO {
     ${args} \
     > ${donor_id}.ptato.intersect.vcf
     """
-
   stub:
     """
     touch ${donor_id}.ptato.intersect.vcf

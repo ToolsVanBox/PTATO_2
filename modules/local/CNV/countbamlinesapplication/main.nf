@@ -36,7 +36,6 @@ process CountBamLinesApplication {
 		-reference ${normal_sample_id} \
     -reference_bam ${normal_bam} \
     """
-
   stub:
     """
     mkdir -p ${tumor_sample_id}

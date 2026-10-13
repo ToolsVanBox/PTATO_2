@@ -17,8 +17,6 @@ process shapeit {
   script:
     def args = task.ext.args ?: ''
     """
-    host=\$(hostname)
-    echo \${host}
     
     shapeit4 \
     --input ${vcf_gz} \
@@ -30,7 +28,6 @@ process shapeit {
     --reference CCDG_14151_B01_GRM_WGS_2020-08-05_chr${chrom}.filtered.shapeit2-duohmm-phased.vcf.gz \
     ${args}
     """
-
   stub:
     """
     touch ${sample_id}.${chrom}.phased.vcf.gz

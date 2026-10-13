@@ -15,9 +15,6 @@ process intersect {
   script:
     def args = task.ext.args ?: ''
     """
-    host=\$(hostname)
-    echo \${host}
-
     bedtools \
     intersect \
     -a ${bed} \
@@ -25,7 +22,6 @@ process intersect {
     ${args} \
     > ${sample_id}.${feature_id}.bed
     """
-
   stub:
     """
     touch ${sample_id}.${feature_id}.bed

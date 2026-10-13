@@ -69,11 +69,11 @@ workflow ShortVariants {
             .map { donor_id, germline_sample_id, germline_vcf, germline_tbi, bam_sample_ids, bam_files, bai_files, metas ->
                 
                 // Strictly match on sample_type == 'normal'
-                def normal_meta = metas.find { it.sample_type == 'normal' }
+                def normal_meta = metas.find { m -> m.sample_type == 'normal' }
                 // Crash with an explicit Nextflow error if no normal sample is declared in metadata
                 if (!normal_meta) {
                     error "ERROR [SMuRF Channel]: No sample with sample_type == 'normal' found for donor '${donor_id}'. " +
-                        "Available samples: ${metas.collect { "${it.id} (sample_type: ${it.sample_type})" }}"
+                        "Available samples: ${metas.collect { m -> "${m.id} (sample_type: ${m.sample_type})" }}"
                 }
                 def bulk_name = normal_meta.id // Extract exact normal sample ID
 

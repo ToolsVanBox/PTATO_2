@@ -16,15 +16,8 @@ process smurf {
     tuple val(donor_id), path("${germline_sample_id}_*.SMuRF.filtered.vcf"), emit: smurf_filtered_single_vcf
 
   script:
-    //b = bam_files ? ' -b ' + bam_files.join(' -b ') : ''
-    //n = bulk_names ? ' -n ' + bulk_names.join(' -n ') : ''
-    def bam_args = bam_files.collect { "-b $it" }.join(" ")
+    def bam_args = bam_files.collect { f -> "-b $f" }.join(" ")
     """
-    host=\$(hostname)
-    echo \${host}
-
-    ls -lh ./
-    
     export projectDir=${projectDir}
 
     python /smurf/SMuRF.py \
@@ -45,7 +38,6 @@ process smurf {
 
     touch ${germline_sample_id}.SMuRF.vafplot.pdf
     """
-
   stub:
     def cells = (bam_sample_ids instanceof List ? bam_sample_ids : [bam_sample_ids]).findAll { s -> s != bulk_name }
     def per_cell = cells.collect { s -> "touch ${germline_sample_id}_${s}.SMuRF.filtered.vcf" }.join("\n    ")

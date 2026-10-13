@@ -14,14 +14,8 @@ process walker {
     tuple( val(donor_id), val(sample_id), path("${sample_id}.walker.vcf"), path("${sample_id}.walker.bed"), path("${sample_id}.walker.txt"), emit: walker_out)
 
   script:
-    b = bam_files ? ' -b ' + bam_files.join(' -b ') : ''
-
+    def b = bam_files ? ' -b ' + bam_files.join(' -b ') : ''
     """
-    host=\$(hostname)
-    echo \${host}
-    
-    ls -lh ./
-
     python /walker/walker.py \
     -g ${germline_vcf} \
     -s ${somatic_vcf} \
@@ -29,13 +23,7 @@ process walker {
     ${b} \
     -o ${sample_id} \
     -f vcf -f bed -f txt
-
-#    touch ${sample_id}.walker.vcf
-#    touch ${sample_id}.walker.bed
-#    touch ${sample_id}.walker.txt
-    
     """
-
   stub:
     """
     touch ${sample_id}.walker.vcf ${sample_id}.walker.bed ${sample_id}.walker.txt

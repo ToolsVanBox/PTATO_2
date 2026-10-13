@@ -10,14 +10,14 @@ include { CNVs } from '../subworkflows/CNVs.nf'
 
 
 workflow PTATO {
-    // Create input channel from samplesheet
-    ch_input = channel.fromList(samplesheetToList(params.input, "${projectDir}/assets/schema_input.json"))
-    // Split the input into branches, based upon the file_type 
-    ch_branched_inputs = ch_input.branch {
-        // 'it' represents the whole tuple [meta, file, file_index]
-        // it[0] is the 'meta' map
-        bam: it[0].file_type == "bam"
-        vcf: it[0].file_type == "vcf"
+    // Samplesheet -> rows [ meta, file, file_index ], checked before anything runs
+    def samplesheet = samplesheetToList(params.input, "${projectDir}/assets/schema_input.json")
+    checkSamplesheet(samplesheet)
+    ch_input = channel.fromList(samplesheet)
+    // Split the input into branches, based upon the file_type
+    ch_branched_inputs = ch_input.branch { row ->
+        bam: row[0].file_type == "bam"
+        vcf: row[0].file_type == "vcf"
     }
 
     // Now map your run_id and rename your variables cleanly!
@@ -83,4 +83,49 @@ workflow PTATO {
         - Move the publish part to a specific config  
         - get the versions going
     */
+}
+
+
+// Start-up check of the samplesheet rows. Stops before any task runs, with one message that lists every problem.
+def checkSamplesheet(rows) {
+    def bams = rows.findAll { row -> row[0].file_type == 'bam' }
+    def vcfs = rows.findAll { row -> row[0].file_type == 'vcf' }
+    def problems = []
+    if ( vcfs.size() != 1 ) {
+        problems << "expected exactly 1 VCF row (file_type vcf), found ${vcfs.size()}"
+    }
+    def normals = bams.findAll { row -> row[0].sample_type == 'normal' }
+    if ( normals.size() != 1 ) {
+        def names = normals.collect { row -> row[0].id }.join(', ')
+        problems << "expected exactly 1 normal BAM (sample_type normal), found ${normals.size()}${names ? ': ' + names : ''}"
+    }
+    if ( vcfs.size() == 1 ) {
+        def vcf_row = vcfs[0]
+        if ( vcf_row[0].id != params.run_id ) {
+            problems << "the VCF row's sample name ('${vcf_row[0].id}') must equal run_id ('${params.run_id}'): the SMuRF step names its output files after both"
+        }
+        def in_header = vcfSampleNames(vcf_row[1])
+        def missing = bams.collect { row -> row[0].id }.findAll { id -> !(id in in_header) }
+        if ( missing ) {
+            problems << "BAM sample(s) not found in the VCF header: ${missing.join(', ')} (names must match the VCF sample columns exactly)"
+        }
+    }
+    if ( problems ) {
+        error( "Samplesheet ${params.input} failed the start-up check:\n  - " + problems.join("\n  - ") )
+    }
+}
+
+// Sample names from the #CHROM line of a (bgzipped) VCF. Only the header is read.
+def vcfSampleNames(vcf) {
+    def names = []
+    vcf.withInputStream { raw ->
+        def stream = vcf.name.endsWith('.gz') ? new java.util.zip.GZIPInputStream(raw) : raw
+        def reader = new BufferedReader(new InputStreamReader(stream))
+        // lazy stream: stops reading at the #CHROM line
+        def line = reader.lines().filter { l -> l.startsWith('#CHROM') }.findFirst().orElse(null)
+        if ( line != null ) {
+            names = line.tokenize('\t').drop(9)
+        }
+    }
+    return names
 }

@@ -15,9 +15,6 @@ process groupby {
   script:
     def args = task.ext.args ?: ''
     """
-    host=\$(hostname)
-    echo \${host}
-
     bedtools \
     groupby \
     -i ${bed} \
@@ -25,7 +22,6 @@ process groupby {
     ${args} \
     > ${sample_id}.${feature_id}.groupby.bed
     """
-
   stub:
     """
     touch ${sample_id}.${feature_id}.groupby.bed

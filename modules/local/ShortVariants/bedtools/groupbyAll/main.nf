@@ -15,16 +15,12 @@ process groupbyAll {
   script:
     def args = task.ext.args ?: ''
     """
-    host=\$(hostname)
-    echo \${host}
-
     bedtools \
     groupby \
     -i ${bed} \
     ${args} \
     > ${sample_id}.features.groupby.bed
     """
-
   stub:
     """
     touch ${sample_id}.features.groupby.bed

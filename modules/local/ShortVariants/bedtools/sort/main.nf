@@ -15,16 +15,12 @@ process sort {
   script:
     def args = task.ext.args ?: ''
     """
-    host=\$(hostname)
-    echo \${host}
-
     bedtools \
     sort \
     -i ${bed} \
     ${args} \
     > ${sample_id}.sorted.bed
     """
-
   stub:
     """
     touch ${sample_id}.sorted.bed

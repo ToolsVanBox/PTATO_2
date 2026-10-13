@@ -13,12 +13,8 @@ process createSnvRfTable {
 
   script:
     """
-    host=\$(hostname)
-    echo \${host}
-
     create_snv_rf_table.R ${ab_table} ${bed} ${donor_id} ${sample_id}.rftable.rds
     """
-
   stub:
     """
     touch ${sample_id}.rftable.rds

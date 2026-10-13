@@ -14,12 +14,8 @@ process ptatoCutoff {
   script:
     def args = task.ext.args ?: ''
     """
-    host=\$(hostname)
-    echo \${host}
-
     ptatoCutoff.R ${ptato_vcf} ${walker_vcf} ${params.ref_genome} ${args} ${sample_id}.ptatotable.txt > ${sample_id}.ptaprobcutoff.txt
     """
-
   stub:
     """
     touch ${sample_id}.ptatotable.txt

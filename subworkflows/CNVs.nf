@@ -8,18 +8,18 @@ include { FilterCobalt } from '../modules/local/CNV/filtercobalt/main'
 workflow CNVs {
     take: 
         bams
-        germline_vcfs
+        _germline_vcfs   // not used yet (BAF filtering, phase D)
         genome_fasta
         genome_fai
         genome_dict
     main:
 
         normal_bams = bams
-          .filter { it[0].sample_type == "normal" }
+          .filter { meta, _bam, _bai -> meta.sample_type == "normal" }
           .map { meta, bam, bai -> [ meta.run_id, meta, bam, bai ] } // Using run_id as donor_id example
 
         tumor_bams = bams
-          .filter { it[0].sample_type == "tumor" }
+          .filter { meta, _bam, _bai -> meta.sample_type == "tumor" }
           .map { meta, bam, bai -> [ meta.run_id, meta, bam, bai ] }
         
         // Prepare input for cobalt, order is important 
@@ -36,16 +36,15 @@ workflow CNVs {
                     tumor_bai 
                 ]
             }
-        input_cobalt.view()
 
         // Count the number of reads to prepare for CNA analysis 
         def gc_profile = file( params.cobalt.gc_profile, checkIfExists: true )
         CountBamLinesApplication( input_cobalt, genome_fasta, genome_fai, genome_dict, gc_profile )
 
         // Filter results from cobalt 
-        def centromeres = file( params.svs.centromeres, checkIfExists: true )
-        def cytoband = file( params.svs.cytoband, checkIfExists: true )
-        def cobalt_pon = file( params.cobalt.pon, checkIfExists: true )
+        def _centromeres = file( params.svs.centromeres, checkIfExists: true )
+        def _cytoband = file( params.svs.cytoband, checkIfExists: true )
+        def _cobalt_pon = file( params.cobalt.pon, checkIfExists: true )
         //Something seems wrong with the script
         //FilterCobalt( CountBamLinesApplication.out.cobalt_ratio_file, centromeres, cytoband, cobalt_pon )
 

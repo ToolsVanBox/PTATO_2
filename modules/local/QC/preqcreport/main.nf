@@ -12,20 +12,14 @@ process QCreport {
   output:
     tuple( val(donor_id), path("${donor_id}.qcreport.pdf"), path("${donor_id}.qcreport.txt"), emit: qc_report_pdf )
 
-  when:
-    task.ext.when == null || task.ext.when
     
   script:
     input_args_1 = sample_ids.join(',')
     input_args_2 = insert_size_metrics_files.join(',')
     input_args_3 = wgs_metrics_files.join(',')
     """
-    host=\$(hostname)
-    echo \${host}
-
     PTA_QC_report.R ${input_args_1} ${input_args_2} ${input_args_3} ${donor_id}.qcreport.pdf
     """
-
   stub:
     """
     touch ${donor_id}.qcreport.pdf ${donor_id}.qcreport.txt

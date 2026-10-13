@@ -18,9 +18,6 @@ process SnpSift {
     normals = (normal_sample_ids instanceof List) ? normal_sample_ids.join(" ") : normal_sample_ids
     def args = task.ext.args ?: ''
     """
-    host=\$(hostname)
-    echo \${host}
-
     isHET_ARRAY=()
     VAF_ARRAY=()
     HEADER=\$(zcat ${vcf_gz} | grep -m1 "^#CHROM" | cut -f 10-)
@@ -52,7 +49,6 @@ process SnpSift {
     ${args} \
     " > ${sample_id}.germline.vcf
     """
-
   stub:
     """
     touch ${sample_id}.germline.vcf

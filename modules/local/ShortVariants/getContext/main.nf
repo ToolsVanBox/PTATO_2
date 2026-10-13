@@ -14,12 +14,8 @@ process getContext {
 
   script:
     """
-    host=\$(hostname)
-    echo \${host}
-
     get_context.R ${vcf} ${sample_id}.context.bed ${params.ref_genome}
     """
-
   stub:
     """
     touch ${sample_id}.context.bed

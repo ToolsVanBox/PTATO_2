@@ -17,8 +17,6 @@ process intersectAll {
     b1 = closest_feature_beds ? ' -b ' + closest_feature_beds.join(' -b ') : ''
     b2 = intersect_feature_beds ? ' -b ' + intersect_feature_beds.join(' -b ') : ''
     """
-    host=\$(hostname)
-    echo \${host}
     names=''
     regex=".+\\.([A-Z]+).groupby.bed"
     for feature in ${b1} ${b2}; do
@@ -37,7 +35,6 @@ process intersectAll {
     ${args} \
     > ${sample_id}.features.bed
     """
-
   stub:
     """
     touch ${sample_id}.features.bed

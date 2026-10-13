@@ -15,14 +15,9 @@ process FilterCobalt {
   output:
     tuple( val(donor_id), val(normal_sample_id), val(tumor_sample_id), path("${tumor_sample_id}.readcounts.*"), emit: cobalt_filtered_files)
   
-  when:
-    task.ext.when == null || task.ext.when
 
   script:
     """
-    host=\$(hostname)
-    echo \${host}
-
     filter_cobalt.R \
     ${cobalt_tsv_file} \
     ${centromeres} \
@@ -32,7 +27,6 @@ process FilterCobalt {
     ${tumor_sample_id} \
     '1000000 0.01 0.99'
     """
-
   stub:
     """
     touch ${tumor_sample_id}.readcounts.stub.txt

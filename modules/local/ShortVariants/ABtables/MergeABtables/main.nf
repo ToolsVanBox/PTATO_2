@@ -23,7 +23,6 @@ process mergeABtable {
       header=false
     done
     """
-
   stub:
     """
     touch ${sample_id}.abtable.txt

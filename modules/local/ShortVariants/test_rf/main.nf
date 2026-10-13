@@ -13,12 +13,8 @@ process test_snv_rf {
 
   script:
     """
-    host=\$(hostname)
-    echo \${host}
-
     test_randomforest.R ${rf_rds} ${rf_table} ${somatic_vcf} ${sample_id}.snvs.ptato.vcf
     """
-
   stub:
     """
     touch ${sample_id}.snvs.ptato.vcf

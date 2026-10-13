@@ -15,9 +15,6 @@ process closest {
   script:
     def args = task.ext.args ?: ''
     """
-    host=\$(hostname)
-    echo \${host}
-
     bedtools \
     closest \
     -a ${bed} \
@@ -25,7 +22,6 @@ process closest {
     ${args} \
     > ${sample_id}.${feature_id}.bed
     """
-
   stub:
     """
     touch ${sample_id}.${feature_id}.bed

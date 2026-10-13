@@ -13,12 +13,8 @@ process createABtable {
 
   script:
     """
-    host=\$(hostname)
-    echo \${host}
-
     ABscript.R ${somatic_vcf} ${germline_vcf} ${phased_vcf} ${chrom} ${sample_id}_${chrom}.abtable.txt ${params.ref_genome}
     """
-
   stub:
     """
     touch ${sample_id}_${chrom}.abtable.txt
