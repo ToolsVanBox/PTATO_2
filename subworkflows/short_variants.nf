@@ -3,15 +3,13 @@ nextflow.enable.dsl=2
 
 // Include modules 
 include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
-include { bgzip as SnpSift_bgzip ; bgzip as smurf_bgzip; bgzip as intersectPTATO_bgzip; bgzip as ptatoFilter_bgzip } from '../modules/nf-core/htslib/1.15/bgzip.nf'
-include { tabix as SnpSift_tabix ; tabix as smurf_tabix ; tabix as shapeit_tabix; tabix as intersectPTATO_tabix; tabix as ptatoFilter_tabix } from '../modules/nf-core/htslib/1.15/tabix.nf'
+include { TABIX_BGZIPTABIX as SnpSift_bgziptabix; TABIX_BGZIPTABIX as smurf_bgziptabix; TABIX_BGZIPTABIX as walker_bgziptabix; TABIX_BGZIPTABIX as excludeIndels_bgziptabix; TABIX_BGZIPTABIX as test_snv_rf_bgziptabix; TABIX_BGZIPTABIX as ptatoFilter_bgziptabix; TABIX_BGZIPTABIX as intersectPTATO_bgziptabix } from '../modules/nf-core/tabix/bgziptabix/main'
+include { TABIX_TABIX as shapeit_tabix } from '../modules/nf-core/tabix/tabix/main'
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main' 
 include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
 include { mergeABtable } from '../modules/local/ShortVariants/ABtables/MergeABtables/main' 
 include { walker } from '../modules/local/ShortVariants/Walker/2.2.0/main' 
-include { bgzip as walker_bgzip_htslib; bgzip as excludeIndels_bgzip_htslib; bgzip as test_snv_rf_bgzip_htslib } from '../modules/nf-core/htslib/1.15/bgzip.nf' 
-include { tabix as walker_tabix_htslib; tabix as excludeIndels_tabix_htslib; tabix as test_snv_rf_tabix_htslib } from '../modules/nf-core/htslib/1.15/tabix.nf' 
 include { getContext } from '../modules/local/ShortVariants/getContext/main' 
 include { sort } from '../modules/local/ShortVariants/bedtools/sort/main' 
 include { closest } from '../modules/local/ShortVariants/bedtools/closest/main' 
@@ -52,8 +50,8 @@ workflow ShortVariants {
                 )
             }
         SnpSift(ch_snpsift_input)
-        SnpSift_bgzip( SnpSift.out )
-        SnpSift_tabix( SnpSift_bgzip.out )
+        SnpSift_bgziptabix( toNfcore( SnpSift.out ) )
+        ch_germline_vcf = fromNfcore( SnpSift_bgziptabix.out.gz_tbi )
 
 
         // SMuRF + bgzip + tabix 
@@ -91,13 +89,13 @@ workflow ShortVariants {
                 )
             } 
         smurf(ch_smurf_input, config)
-        smurf_bgzip( smurf.out.smurf_filtered_single_vcf
+        smurf_bgziptabix( toNfcore( smurf.out.smurf_filtered_single_vcf
             .transpose()
             .map{ donor_id, somatic_vcf ->
                     def sample_id = somatic_vcf.getName().toString().replaceAll(/.SMuRF.filtered.vcf$/, '')
                 [ donor_id, sample_id, somatic_vcf ]
-            })
-        smurf_tabix( smurf_bgzip.out )
+            }) )
+        ch_somatic_vcf = fromNfcore( smurf_bgziptabix.out.gz_tbi )
         
 
         // abtables 
@@ -105,22 +103,26 @@ workflow ShortVariants {
         def chr_ref = channel.value( files("${params.shapeit.reference}/*") )
         chroms_file = file(params.shapeit.chroms)
         chroms = chroms_file.readLines()
-        input_germline_vcfs_chroms = SnpSift_tabix.out.combine( chroms )
+        input_germline_vcfs_chroms = ch_germline_vcf.combine( chroms )
         shapeit( input_germline_vcfs_chroms, chr_ref, chr_maps )
+        // phased VCFs are already compressed: index only (the file itself travels in meta.vcf)
         shapeit_tabix( shapeit.out
             .map{ donor_id, sample_id, _chrom, phased_vcf ->
-            [ donor_id, sample_id, phased_vcf ]
+            [ [ id: phased_vcf.name, donor_id: donor_id, sample_id: sample_id, vcf: phased_vcf ], phased_vcf ]
             } )
-        phased_vcfs = shapeit_tabix.out
-            .map{ donor_id, sample_id, vcf_gz, vcf_tbi ->
+        phased_vcfs = shapeit_tabix.out.tbi
+            .map{ meta, vcf_tbi ->
+            def donor_id = meta.donor_id
+            def sample_id = meta.sample_id
+            def vcf_gz = meta.vcf
             def vcf_name = vcf_gz.getName()
             def m = vcf_name =~ /.+\.(.+?)\.phased.vcf.gz/
             def chrom = m[0][1]
             [ donor_id, sample_id, chrom, vcf_gz, vcf_tbi ]
             }
         AB_input = phased_vcfs
-            .combine( SnpSift_tabix.out, by: 0 )
-            .combine( smurf_tabix.out, by: 0 )
+            .combine( ch_germline_vcf, by: 0 )
+            .combine( ch_somatic_vcf, by: 0 )
             .map{
             donor_id, _phased_sample_id, chrom, phased_vcf_gz, phased_tbi, _germline_sample_id, germline_vcf_gz, germline_tbi, somatic_sample_id, somatic_vcf_gz, somatic_tbi ->
             [ donor_id, somatic_sample_id, chrom, phased_vcf_gz, phased_tbi, germline_vcf_gz, germline_tbi, somatic_vcf_gz, somatic_tbi ]
@@ -135,20 +137,20 @@ workflow ShortVariants {
                 tuple(meta.run_id, meta.id, bam, bai )
             }
             .groupTuple(by: 0)
-        input_walker = SnpSift_tabix.out
+        input_walker = ch_germline_vcf
             .join( ch_grouped_bams2, by: [0] )
-            .combine( smurf_tabix.out, by: [0] )
+            .combine( ch_somatic_vcf, by: [0] )
         walker(input_walker)
-        walker_bgzip_htslib( walker.out
+        walker_bgziptabix( toNfcore( walker.out
             .map{ donor_id, sample_id, walker_vcf, _walker_bed, _walker_txt ->
                 [ donor_id, sample_id, walker_vcf ]
             }
-        )
-        walker_tabix_htslib( walker_bgzip_htslib.out )
+        ) )
+        ch_walker_vcf = fromNfcore( walker_bgziptabix.out.gz_tbi )
 
 
         // context beds 
-        getContext(smurf_tabix.out)
+        getContext(ch_somatic_vcf)
         sort(getContext.out)
 
 
@@ -173,7 +175,7 @@ workflow ShortVariants {
         groupbyAll( intersectAll.out )
 
         // split VCFs 
-        SplitVcfs( smurf_tabix.out )
+        SplitVcfs( ch_somatic_vcf )
 
         // indels 
         excludeindellist = channel.value( files("${params.resource_dir}/resources/hg38/indels/excludeindellist/PTA_Indel_ExcludeIndellist_normNoGTrenamed.vcf.gz"))
@@ -186,8 +188,8 @@ workflow ShortVariants {
             .combine( sort.out, by: [0,1] )
             .combine( excludeindellist )
         excludeIndels( indel_input_files )
-        excludeIndels_bgzip_htslib( excludeIndels.out )
-        excludeIndels_tabix_htslib( excludeIndels_bgzip_htslib.out )
+        excludeIndels_bgziptabix( toNfcore( excludeIndels.out ) )
+        ch_indel_ptato_vcf = fromNfcore( excludeIndels_bgziptabix.out.gz_tbi )
 
         // SNV 
         somatic_snv_vcfs = SplitVcfs.out
@@ -199,28 +201,27 @@ workflow ShortVariants {
         input_test_snv_rf = somatic_snv_vcfs.combine( createSnvRfTable.out, by: [0,1] )
         def rf_rds = file( "${params.resource_dir}/resources/hg38/snvs/randomforest/randomforest_v1.0.0.rds", checkIfExists: true )
         test_snv_rf( input_test_snv_rf, rf_rds )
-        test_snv_rf_bgzip_htslib( test_snv_rf.out )
-        test_snv_rf_tabix_htslib( test_snv_rf_bgzip_htslib.out )
+        test_snv_rf_bgziptabix( toNfcore( test_snv_rf.out ) )
+        ch_snv_ptato_vcf = fromNfcore( test_snv_rf_bgziptabix.out.gz_tbi )
 
-        input_ptato_cutoff = test_snv_rf_tabix_htslib.out
-            .join( walker_tabix_htslib.out, by: [0,1] )
+        input_ptato_cutoff = ch_snv_ptato_vcf
+            .join( ch_walker_vcf, by: [0,1] )
         ptatoCutoff( input_ptato_cutoff )
         input_ptato_filter = ptatoCutoff.out
             .map{ donor_id, sample_id, _ptato_table, ptaprob_cutoff ->
                 [ donor_id, sample_id, ptaprob_cutoff ]
             }
-            .join( test_snv_rf_tabix_htslib.out, by: [0,1] )
-            .join( walker_tabix_htslib.out, by: [0,1] )
+            .join( ch_snv_ptato_vcf, by: [0,1] )
+            .join( ch_walker_vcf, by: [0,1] )
         ptatoFilter(input_ptato_filter)
         // filtered VCF compressed + indexed, as in PTATO v1 (filter_ptato_vcfs.nf)
-        ptatoFilter_bgzip( ptatoFilter.out )
-        ptatoFilter_tabix( ptatoFilter_bgzip.out )
-        ptato_filtered_vcfs_tables = ptatoFilter_tabix.out
+        ptatoFilter_bgziptabix( toNfcore( ptatoFilter.out ) )
+        ptato_filtered_vcfs_tables = fromNfcore( ptatoFilter_bgziptabix.out.gz_tbi )
             .join( ptatoCutoff.out.map{ donor_id, sample_id, ptato_table, _ptaprob_cutoff -> [ donor_id, sample_id, ptato_table ] }, by: [0,1] )
 
 
         // Intersect ptato
-        ptato_combined_vcfs = test_snv_rf_tabix_htslib.out.combine( ptato_filtered_vcfs_tables, by: [0,1])
+        ptato_combined_vcfs = ch_snv_ptato_vcf.combine( ptato_filtered_vcfs_tables, by: [0,1])
         snvs_ptato_vcfs = ptato_combined_vcfs.map{ donor_id, sample_id, ptato_vcfs, ptato_tbi , _ptato_filtered_vcfs, _ptato_filtered_tbi, _ptato_table ->
           [ donor_id, sample_id, ptato_vcfs, ptato_tbi ]
         }
@@ -232,14 +233,13 @@ workflow ShortVariants {
         input_intersect_vcfs = input_vcfs_keyed
             .combine(
                 snvs_ptato_vcfs
-                .join( excludeIndels_tabix_htslib.out, by: [0,1] )
+                .join( ch_indel_ptato_vcf, by: [0,1] )
                 .map{ donor_id, sample_id, snv_vcf, snv_tbi, indel_vcf, indel_tbi ->
                     [ donor_id, sample_id, snv_vcf, snv_tbi, sample_id, indel_vcf, indel_tbi ] }
                 .groupTuple( by: [0] )
             , by: [0] )
         intersectPTATO( input_intersect_vcfs )
-        intersectPTATO_bgzip( intersectPTATO.out )
-        intersectPTATO_tabix( intersectPTATO_bgzip.out )
+        intersectPTATO_bgziptabix( toNfcore( intersectPTATO.out ) )
         //*/
 
         // + merge 
@@ -263,4 +263,16 @@ workflow ShortVariants {
         // Metro flow? 
         // Remove the files and place them correctly in a config file 
         // Check if for walker you need all bam files or just the file that you target
+}
+
+
+// [ donor_id, sample_id, file ] -> nf-core [ meta, file ]. meta.id is the file name without its extension, so the
+// compressed file keeps the old name (<name>.vcf -> <name>.vcf.gz) that later steps rely on.
+def toNfcore(ch) {
+    return ch.map{ donor_id, sample_id, f -> [ [ id: f.baseName, donor_id: donor_id, sample_id: sample_id ], f ] }
+}
+
+// nf-core [ meta, gz, tbi ] -> [ donor_id, sample_id, gz, tbi ] (the tuple layout the PTATO steps use)
+def fromNfcore(ch) {
+    return ch.map{ meta, gz, tbi -> [ meta.donor_id, meta.sample_id, gz, tbi ] }
 }
