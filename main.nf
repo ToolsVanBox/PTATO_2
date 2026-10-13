@@ -19,7 +19,7 @@ def startupHeader() {
 ${getLogo()}
  ==================================================
  Pipeline : PTATO Pipeline
- Version  : 0.0.1
+ Version  : ${workflow.manifest.version}
  Profile  : ${workflow.profile}
  Run Name : ${workflow.runName}
  ==================================================

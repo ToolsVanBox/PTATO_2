@@ -2,8 +2,8 @@ process createABtable {
   tag {"createABtable ${sample_id} ${chrom}"}
   label 'createABtable'
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'docker://vanboxtelbioinformatics/ptato_r:1.3.3':
-        params.artifact_registry_path + '/ptato_r:1.3.3' }"
+        'docker://vanboxtelbioinformatics/' + params.containers.ptato_r :
+        params.artifact_registry_path + '/' + params.containers.ptato_r }"
 
   input:
     tuple( val(donor_id), val(sample_id), val(chrom), path(phased_vcf), path(phased_tbi), path(germline_vcf), path(germline_tbi), path(somatic_vcf), path(somatic_tbi) )

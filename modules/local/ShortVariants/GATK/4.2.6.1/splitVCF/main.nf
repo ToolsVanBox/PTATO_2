@@ -3,8 +3,8 @@ process SplitVcfs {
   label 'GATK_4_2_6_1'
   label 'GATK_4_2_6_1_SplitVcfs'
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'docker://broadinstitute/gatk:4.2.6.1':
-        params.artifact_registry_path + '/gatk4:4.4.0.0--py36hdfd78af_0' }"
+        'docker://broadinstitute/' + params.containers.gatk4 :
+        params.artifact_registry_path + '/' + params.containers.gatk4_registry }"
       
   input:
     tuple( val(donor_id), val(sample_id), path(vcf), path(tbi) )

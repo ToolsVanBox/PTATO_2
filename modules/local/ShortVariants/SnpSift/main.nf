@@ -5,8 +5,8 @@ process SnpSift {
   label 'process_low'
 
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-    'docker://davelabhub/snpsift:4.3.1t--1':
-    'biocontainers/snpsift:4.3.1t--py36_0' }"
+        'quay.io/biocontainers/' + params.containers.snpsift :
+        'biocontainers/' + params.containers.snpsift }"
 
   input:
     tuple( val(donor_id), val(sample_id), path(vcf_gz), path(tbi), val(normal_sample_ids) )

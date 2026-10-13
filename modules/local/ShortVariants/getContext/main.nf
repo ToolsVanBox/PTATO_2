@@ -1,9 +1,9 @@
 process getContext {
   tag {"getContext ${sample_id}"}
   label 'getContext'
-  container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?  
-        'docker://vanboxtelbioinformatics/ptato_r:1.3.3':
-        params.artifact_registry_path + '/ptato_r:1.3.3' }"
+  container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
+        'docker://vanboxtelbioinformatics/' + params.containers.ptato_r :
+        params.artifact_registry_path + '/' + params.containers.ptato_r }"
 
 
   input:

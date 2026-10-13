@@ -4,8 +4,8 @@ process walker {
   label 'walker_2_2_0'
   label 'process_medium'
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'docker://vanboxtelbioinformatics/walker:2.2.0':
-        params.artifact_registry_path + '/walker:2.2.1' }"
+        'docker://vanboxtelbioinformatics/' + params.containers.walker :
+        params.artifact_registry_path + '/' + params.containers.walker }"
 
   input:
     tuple( val(donor_id), val(germline_sample_id), path(germline_vcf), path( germline_tbi), val(bam_sample_ids), path(bam_files), path(bai_files), val(sample_id), path(somatic_vcf), path(somatic_tbi) )

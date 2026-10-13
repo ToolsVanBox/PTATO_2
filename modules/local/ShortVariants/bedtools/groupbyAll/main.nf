@@ -3,8 +3,8 @@ process groupbyAll {
   label 'bedtoolsGroupbyAll'
   label 'bedtools_2_30_0_groupbyAll'
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'quay.io/biocontainers/bedtools:2.30.0--h468198e_3':
-        'biocontainers/bedtools:2.30.0--h468198e_3' }"
+        'quay.io/biocontainers/' + params.containers.bedtools :
+        'biocontainers/' + params.containers.bedtools }"
 
   input:
     tuple( val(donor_id), val(sample_id), path(bed))

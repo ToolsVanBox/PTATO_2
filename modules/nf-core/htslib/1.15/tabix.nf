@@ -4,8 +4,8 @@ process tabix {
   label 'tabix_1_15'
   
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'quay.io/biocontainers/htslib:1.15--h9753748_0':
-        'biocontainers/htslib:1.15--h9753748_0' }"
+        'quay.io/biocontainers/' + params.containers.htslib :
+        'biocontainers/' + params.containers.htslib }"
   input:
     tuple( val(donor_id), val(sample_id), path(vcf_gz) )
   output:

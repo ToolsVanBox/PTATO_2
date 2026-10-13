@@ -3,8 +3,8 @@ process FilterCobalt {
   label 'FilterCobalt'
 
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'docker://vanboxtelbioinformatics/ptato_r:1.3.3':
-        params.artifact_registry_path + '/ptato_r:1.3.3' }"
+        'docker://vanboxtelbioinformatics/' + params.containers.ptato_r :
+        params.artifact_registry_path + '/' + params.containers.ptato_r }"
 
   input:
     tuple( val(donor_id), val(normal_sample_id), val(tumor_sample_id), path(cobalt_tsv_file) )

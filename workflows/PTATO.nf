@@ -11,7 +11,7 @@ include { CNVs } from '../subworkflows/CNVs.nf'
 
 workflow PTATO {
     // Create input channel from samplesheet
-    ch_input = channel.fromList(samplesheetToList(params.input, "assets/schema_input.json"))
+    ch_input = channel.fromList(samplesheetToList(params.input, "${projectDir}/assets/schema_input.json"))
     // Split the input into branches, based upon the file_type 
     ch_branched_inputs = ch_input.branch {
         // 'it' represents the whole tuple [meta, file, file_index]

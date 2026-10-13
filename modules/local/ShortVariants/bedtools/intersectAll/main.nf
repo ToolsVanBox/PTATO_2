@@ -3,8 +3,8 @@ process intersectAll {
   label 'bedtoolsIntersectAll'
   label 'bedtools_2_30_0_intersectAll'
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'quay.io/biocontainers/bedtools:2.30.0--h468198e_3':
-        'biocontainers/bedtools:2.30.0--h468198e_3' }"
+        'quay.io/biocontainers/' + params.containers.bedtools :
+        'biocontainers/' + params.containers.bedtools }"
 
   input:
     tuple( val(donor_id), val(sample_id), path(bed), path(closest_feature_beds), path(intersect_feature_beds) )

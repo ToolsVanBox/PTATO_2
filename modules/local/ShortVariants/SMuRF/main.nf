@@ -4,8 +4,8 @@ process smurf {
   label 'SMuRF_3_0_2'
     
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'docker://vanboxtelbioinformatics/smurf:3.0.5':
-        params.artifact_registry_path + '/smurf:3.0.5' }"
+        'docker://vanboxtelbioinformatics/' + params.containers.smurf :
+        params.artifact_registry_path + '/' + params.containers.smurf }"
   
   input:
     tuple( val(donor_id), val(germline_sample_id), path(germline_vcf), path( germline_tbi), val(bam_sample_ids), path(bam_files), path(bai_files), val(bulk_name) )

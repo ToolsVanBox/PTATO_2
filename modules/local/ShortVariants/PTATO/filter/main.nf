@@ -1,9 +1,9 @@
 process ptatoFilter {
   tag {"ptatoFilter ${sample_id}"}
   label 'ptatoFilter'
-  container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?  
-        'docker://vanboxtelbioinformatics/ptato_r:1.3.3':
-        params.artifact_registry_path + '/ptato_r:1.3.3' }"
+  container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
+        'docker://vanboxtelbioinformatics/' + params.containers.ptato_r :
+        params.artifact_registry_path + '/' + params.containers.ptato_r }"
 
   input:
     tuple( val(donor_id), val(sample_id), path(ptaprob_cutoff), path(ptato_vcf), path(ptato_tbi), path(walker_vcf), path(walker_tbi))
