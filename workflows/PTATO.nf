@@ -13,6 +13,7 @@ workflow PTATO {
     // Samplesheet -> rows [ meta, file, file_index ], checked before anything runs
     def samplesheet = samplesheetToList(params.input, "${projectDir}/assets/schema_input.json")
     checkSamplesheet(samplesheet)
+    checkThresholds()
     ch_input = channel.fromList(samplesheet)
     // Split the input into branches, based upon the file_type
     ch_branched_inputs = ch_input.branch { row ->
@@ -69,6 +70,10 @@ workflow PTATO {
 
 
 
+
+    // The thresholds file used for this run, next to the software versions
+    channel.fromPath( params.thresholds_ini )
+        .collectFile( name: "${params.run_id}.thresholds.ini", storeDir: "${params.out_dir}/log" )
 
     // Software versions, one table per run in log/: the container image of every tool (configs/containers.config; the
     // image tag is the version that ran) plus the tool versions that nf-core modules report on the 'versions' topic.
@@ -128,4 +133,15 @@ def vcfSampleNames(vcf) {
         }
     }
     return names
+}
+
+// Start-up check of thresholds.ini: readable, and the values PTATO uses now are present.
+def checkThresholds() {
+    def ini = params.read_thresholds.call()
+    def required = [ PTATO: [ 'walker_min_precision' ] ]
+    def missing = required.collectMany { section, keys -> keys.findAll { key -> !ini[section]?.get(key) }.collect { key -> "[${section}] ${key}" } }
+    if ( missing ) {
+        error( "thresholds file ${params.thresholds_ini} lacks: ${missing.join(', ')}" )
+    }
+    log.info "Thresholds : ${params.thresholds_ini} ([PTATO] walker_min_precision = ${ini.PTATO.walker_min_precision})"
 }
