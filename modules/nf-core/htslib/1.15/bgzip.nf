@@ -21,4 +21,9 @@ process bgzip {
 
     bgzip -c ${vcf} ${args} > ${vcf}.gz
     """
+
+  stub:
+    """
+    touch ${vcf}.gz
+    """
 }

@@ -53,4 +53,8 @@ process SnpSift {
     " > ${sample_id}.germline.vcf
     """
 
+  stub:
+    """
+    touch ${sample_id}.germline.vcf
+    """
 }

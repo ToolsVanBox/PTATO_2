@@ -25,4 +25,9 @@ process groupby {
     ${args} \
     > ${sample_id}.${feature_id}.groupby.bed
     """
+
+  stub:
+    """
+    touch ${sample_id}.${feature_id}.groupby.bed
+    """
 }

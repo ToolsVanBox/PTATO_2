@@ -18,4 +18,9 @@ process test_snv_rf {
 
     R --slave --file=/scripts/R/test_randomforest.R --args ${rf_rds} ${rf_table} ${somatic_vcf} ${sample_id}.snvs.ptato.vcf
     """
+
+  stub:
+    """
+    touch ${sample_id}.snvs.ptato.vcf
+    """
 }

@@ -18,4 +18,9 @@ process createSnvRfTable {
 
     R --slave --file=/scripts/R/create_snv_rf_table.R --args ${ab_table} ${bed} ${donor_id} ${sample_id}.rftable.rds
     """
+
+  stub:
+    """
+    touch ${sample_id}.rftable.rds
+    """
 }

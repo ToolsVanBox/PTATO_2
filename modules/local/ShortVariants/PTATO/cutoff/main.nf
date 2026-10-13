@@ -19,4 +19,10 @@ process ptatoCutoff {
 
     R --slave --file=/scripts/R/ptatoCutoff.R --args ${ptato_vcf} ${walker_vcf} ${params.ref_genome} ${args} ${sample_id}.ptatotable.txt > ${sample_id}.ptaprobcutoff.txt
     """
+
+  stub:
+    """
+    touch ${sample_id}.ptatotable.txt
+    echo "0.5 NA NA" > ${sample_id}.ptaprobcutoff.txt
+    """
 }

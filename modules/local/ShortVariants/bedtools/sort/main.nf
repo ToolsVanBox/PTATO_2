@@ -24,4 +24,9 @@ process sort {
     ${args} \
     > ${sample_id}.sorted.bed
     """
+
+  stub:
+    """
+    touch ${sample_id}.sorted.bed
+    """
 }

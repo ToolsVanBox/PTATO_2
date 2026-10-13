@@ -45,4 +45,12 @@ process smurf {
 
     touch ${germline_sample_id}.SMuRF.vafplot.pdf
     """
+
+  stub:
+    def cells = (bam_sample_ids instanceof List ? bam_sample_ids : [bam_sample_ids]).findAll { s -> s != bulk_name }
+    def per_cell = cells.collect { s -> "touch ${germline_sample_id}_${s}.SMuRF.filtered.vcf" }.join("\n    ")
+    """
+    touch ${donor_id}.SMuRF.vcf ${germline_sample_id}.SMuRF.filtered.vcf
+    ${per_cell}
+    """
 }

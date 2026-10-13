@@ -19,4 +19,9 @@ process excludeIndels {
 
     R --slave --file=/scripts/R/excludeIndels.R --args ${indels_vcf} ${context_bed} ${exclude_vcf} ${sample_id}.indels.ptato.vcf
     """
+
+  stub:
+    """
+    touch ${sample_id}.indels.ptato.vcf
+    """
 }

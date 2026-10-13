@@ -21,4 +21,10 @@ process tabix {
     
     cp -L ${vcf_gz} blaat && rm ${vcf_gz} && mv blaat ${vcf_gz}
     """
+
+  stub:
+    """
+    cp -L ${vcf_gz} blaat && rm ${vcf_gz} && mv blaat ${vcf_gz}
+    touch ${vcf_gz}.tbi
+    """
 }

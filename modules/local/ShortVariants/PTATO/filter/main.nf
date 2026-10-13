@@ -18,4 +18,9 @@ process ptatoFilter {
 
     R --slave --file=/scripts/R/ptatoFilter.R --args ${ptato_vcf} ${walker_vcf} ${ptaprob_cutoff} ${sample_id}.snvs.ptato.filtered.vcf
     """
+
+  stub:
+    """
+    touch ${sample_id}.snvs.ptato.filtered.vcf
+    """
 }

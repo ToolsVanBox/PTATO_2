@@ -32,4 +32,9 @@ process FilterCobalt {
     ${tumor_sample_id} \
     '1000000 0.01 0.99'
     """
+
+  stub:
+    """
+    touch ${tumor_sample_id}.readcounts.stub.txt
+    """
 }

@@ -35,4 +35,9 @@ process walker {
 #    touch ${sample_id}.walker.txt
     
     """
+
+  stub:
+    """
+    touch ${sample_id}.walker.vcf ${sample_id}.walker.bed ${sample_id}.walker.txt
+    """
 }

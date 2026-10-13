@@ -23,4 +23,9 @@ process SplitVcfs {
     -STRICT false \
     ${args}
     """
+
+  stub:
+    """
+    touch ${sample_id}.snvs.vcf.gz ${sample_id}.snvs.vcf.gz.tbi ${sample_id}.indels.vcf.gz ${sample_id}.indels.vcf.gz.tbi
+    """
 }

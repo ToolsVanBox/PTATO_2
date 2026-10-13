@@ -37,4 +37,9 @@ process intersectAll {
     ${args} \
     > ${sample_id}.features.bed
     """
+
+  stub:
+    """
+    touch ${sample_id}.features.bed
+    """
 }

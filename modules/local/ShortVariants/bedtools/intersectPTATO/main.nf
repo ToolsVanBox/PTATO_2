@@ -28,4 +28,9 @@ process intersectPTATO {
     ${args} \
     > ${donor_id}.ptato.intersect.vcf
     """
+
+  stub:
+    """
+    touch ${donor_id}.ptato.intersect.vcf
+    """
 }

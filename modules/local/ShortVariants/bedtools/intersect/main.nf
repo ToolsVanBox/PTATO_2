@@ -25,4 +25,9 @@ process intersect {
     ${args} \
     > ${sample_id}.${feature_id}.bed
     """
+
+  stub:
+    """
+    touch ${sample_id}.${feature_id}.bed
+    """
 }

@@ -36,4 +36,10 @@ process CountBamLinesApplication {
 		-reference ${normal_sample_id} \
     -reference_bam ${normal_bam} \
     """
+
+  stub:
+    """
+    mkdir -p ${tumor_sample_id}
+    touch ${tumor_sample_id}/${tumor_sample_id}.cobalt.ratio.tsv
+    """
 }
