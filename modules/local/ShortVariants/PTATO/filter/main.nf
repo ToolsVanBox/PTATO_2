@@ -16,7 +16,7 @@ process ptatoFilter {
     host=\$(hostname)
     echo \${host}
 
-    R --slave --file=/scripts/R/ptatoFilter.R --args ${ptato_vcf} ${walker_vcf} ${ptaprob_cutoff} ${sample_id}.snvs.ptato.filtered.vcf
+    ptatoFilter.R ${ptato_vcf} ${walker_vcf} ${ptaprob_cutoff} ${sample_id}.snvs.ptato.filtered.vcf
     """
 
   stub:

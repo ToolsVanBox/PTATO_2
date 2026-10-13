@@ -23,7 +23,7 @@ process QCreport {
     host=\$(hostname)
     echo \${host}
 
-    R --slave --file=/scripts/R/PTA_QC_report.R --args ${input_args_1} ${input_args_2} ${input_args_3} ${donor_id}.qcreport.pdf
+    PTA_QC_report.R ${input_args_1} ${input_args_2} ${input_args_3} ${donor_id}.qcreport.pdf
     """
 
   stub:

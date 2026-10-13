@@ -17,7 +17,7 @@ process ptatoCutoff {
     host=\$(hostname)
     echo \${host}
 
-    R --slave --file=/scripts/R/ptatoCutoff.R --args ${ptato_vcf} ${walker_vcf} ${params.ref_genome} ${args} ${sample_id}.ptatotable.txt > ${sample_id}.ptaprobcutoff.txt
+    ptatoCutoff.R ${ptato_vcf} ${walker_vcf} ${params.ref_genome} ${args} ${sample_id}.ptatotable.txt > ${sample_id}.ptaprobcutoff.txt
     """
 
   stub:

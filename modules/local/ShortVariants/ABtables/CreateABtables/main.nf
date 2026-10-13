@@ -16,7 +16,7 @@ process createABtable {
     host=\$(hostname)
     echo \${host}
 
-    R --slave --file=/scripts/R/ABscript.R --args ${somatic_vcf} ${germline_vcf} ${phased_vcf} ${chrom} ${sample_id}_${chrom}.abtable.txt ${params.ref_genome}
+    ABscript.R ${somatic_vcf} ${germline_vcf} ${phased_vcf} ${chrom} ${sample_id}_${chrom}.abtable.txt ${params.ref_genome}
     """
 
   stub:

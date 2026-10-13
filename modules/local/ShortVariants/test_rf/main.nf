@@ -16,7 +16,7 @@ process test_snv_rf {
     host=\$(hostname)
     echo \${host}
 
-    R --slave --file=/scripts/R/test_randomforest.R --args ${rf_rds} ${rf_table} ${somatic_vcf} ${sample_id}.snvs.ptato.vcf
+    test_randomforest.R ${rf_rds} ${rf_table} ${somatic_vcf} ${sample_id}.snvs.ptato.vcf
     """
 
   stub:

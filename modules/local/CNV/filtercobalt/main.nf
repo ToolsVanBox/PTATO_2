@@ -23,7 +23,7 @@ process FilterCobalt {
     host=\$(hostname)
     echo \${host}
 
-    R --slave --file=/scripts/R/filter_cobalt.R --args \
+    filter_cobalt.R \
     ${cobalt_tsv_file} \
     ${centromeres} \
     ${cytoband} \
