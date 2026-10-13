@@ -70,6 +70,15 @@ workflow PTATO {
 
 
 
+    // Software versions, one table per run in log/: the container image of every tool (configs/containers.config; the
+    // image tag is the version that ran) plus the tool versions that nf-core modules report on the 'versions' topic.
+    ch_images = channel.fromList( params.containers.collect { tool, image -> "image\t${tool}\t${image}" } )
+    ch_reported = channel.topic('versions').map { _process_name, tool, version -> "reported\t${tool}\t${version}" }
+    ch_images.mix( ch_reported )
+        .unique()
+        .collectFile( name: "${params.run_id}.software_versions.tsv", storeDir: "${params.out_dir}/log", sort: true, newLine: true,
+                      seed: "source\ttool\tversion" )
+
     /* Additional tasks
         - Move the publish part to a specific config  
         - get the versions going
