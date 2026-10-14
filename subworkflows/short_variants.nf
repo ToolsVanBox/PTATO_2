@@ -3,7 +3,7 @@ nextflow.enable.dsl=2
 
 // Include modules 
 include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
-include { TABIX_BGZIPTABIX as SnpSift_bgziptabix; TABIX_BGZIPTABIX as smurf_bgziptabix; TABIX_BGZIPTABIX as walker_bgziptabix; TABIX_BGZIPTABIX as excludeIndels_bgziptabix; TABIX_BGZIPTABIX as test_snv_rf_bgziptabix; TABIX_BGZIPTABIX as ptatoFilter_bgziptabix; TABIX_BGZIPTABIX as intersectPTATO_bgziptabix } from '../modules/nf-core/tabix/bgziptabix/main'
+include { TABIX_BGZIPTABIX as SnpSift_bgziptabix; TABIX_BGZIPTABIX as smurf_bgziptabix; TABIX_BGZIPTABIX as walker_bgziptabix; TABIX_BGZIPTABIX as excludeIndels_bgziptabix; TABIX_BGZIPTABIX as test_snv_rf_bgziptabix; TABIX_BGZIPTABIX as ptatoFilter_bgziptabix; TABIX_BGZIPTABIX as intersectPTATO_bgziptabix; TABIX_BGZIPTABIX as ptatoIndelFilter_bgziptabix } from '../modules/nf-core/tabix/bgziptabix/main'
 include { TABIX_TABIX as shapeit_tabix } from '../modules/nf-core/tabix/tabix/main'
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main' 
@@ -23,6 +23,7 @@ include { createSnvRfTable } from '../modules/local/ShortVariants/createRFtable/
 include { test_snv_rf } from '../modules/local/ShortVariants/test_rf/main'
 include { ptatoCutoff } from '../modules/local/ShortVariants/PTATO/cutoff/main'
 include { ptatoFilter } from '../modules/local/ShortVariants/PTATO/filter/main'
+include { ptatoIndelFilter } from '../modules/local/ShortVariants/PTATO/indelfilter/main'
 include { intersectPTATO } from '../modules/local/ShortVariants/bedtools/intersectPTATO/main'
 
 
@@ -190,6 +191,9 @@ workflow ShortVariants {
         excludeIndels( indel_input_files )
         excludeIndels_bgziptabix( toNfcore( excludeIndels.out ) )
         ch_indel_ptato_vcf = fromNfcore( excludeIndels_bgziptabix.out.gz_tbi )
+        // filtered indels (as PTATO v1): <cell>.indels.ptato.filtered.vcf.gz, read by ASAP's interval-list script
+        ptatoIndelFilter( ch_indel_ptato_vcf )
+        ptatoIndelFilter_bgziptabix( toNfcore( ptatoIndelFilter.out ) )
 
         // SNV 
         somatic_snv_vcfs = SplitVcfs.out
