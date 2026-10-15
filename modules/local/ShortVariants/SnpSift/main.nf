@@ -5,7 +5,7 @@ process SnpSift {
   label 'process_low'
 
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'quay.io/biocontainers/' + params.containers.snpsift :
+        'https://depot.galaxyproject.org/singularity/' + params.containers.snpsift :
         'biocontainers/' + params.containers.snpsift }"
 
   input:
