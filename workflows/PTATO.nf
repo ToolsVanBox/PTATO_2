@@ -137,7 +137,7 @@ def vcfSampleNames(vcf) {
 
 // Start-up check of thresholds.ini: readable, and the values PTATO uses now are present.
 def checkThresholds() {
-    def ini = params.read_thresholds.call()
+    def ini = params.read_thresholds.call(params.thresholds_ini)
     def required = [ PTATO: [ 'walker_min_precision' ] ]
     def missing = required.collectMany { section, keys -> keys.findAll { key -> !ini[section]?.get(key) }.collect { key -> "[${section}] ${key}" } }
     if ( missing ) {
