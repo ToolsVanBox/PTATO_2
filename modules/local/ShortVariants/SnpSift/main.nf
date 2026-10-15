@@ -20,7 +20,13 @@ process SnpSift {
     """
     isHET_ARRAY=()
     VAF_ARRAY=()
-    HEADER=\$(zcat ${vcf_gz} | grep -m1 "^#CHROM" | cut -f 10-)
+    # grep -m1 stops reading early, so zcat gets SIGPIPE (exit 141); with pipefail that would fail the task.
+    # Read errors still surface in the full zcat below.
+    HEADER=\$( (zcat ${vcf_gz} || true) | grep -m1 "^#CHROM" | cut -f 10-)
+    if [ -z "\${HEADER}" ]; then
+        echo "ERROR: no #CHROM header line found in ${vcf_gz}" >&2
+        exit 1
+    fi
     N=\$(echo \${HEADER} | grep -o " " | wc -l)
 
     for NORMAL in ${normals}; do
