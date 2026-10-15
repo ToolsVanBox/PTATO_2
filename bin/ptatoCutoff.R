@@ -20,6 +20,14 @@ ptato_vcf <- readVcf( ptato_vcf_fname, genome = genome)
 walker_vcf <- readVcf( walker_vcf_fname, genome = genome)
 
 ptato_gr <- granges(ptato_vcf)
+
+# A cell without variants: no cutoff can be determined (ptatoFilter then uses its 0.5 default)
+if (nrow(ptato_vcf) == 0) {
+  write.table( data.frame(), out_table_fname, quote=F, col.names=F, row.names=F)
+  cat( "NA", "NA", "NA" )
+  quit(save = "no")
+}
+
 ptato_gr_df <- as.data.frame(ptato_gr)
 # For some variants, not all RF features can be determined. Therefore, PTATO calculates three PTAprobs for each variants: 1 =  RF with all features, 2 = RF without allelic imbalance and 3 = RF without repliseq and allelic imbalance. If PTAprob 1 cannot be determined, PTAprob 2 will be used (and PTAprob 3 if 2 can also not be determined)
 PTAprob1 <- as.numeric(geno(ptato_vcf)$PTAprob[,,1])

@@ -9,6 +9,15 @@ ptaprob_cutoff_fname <- args[3]
 out_vcf_fname <- args[4]
 
 ptato_vcf <- readVcf( ptato_vcf_fname )
+
+# A cell without variants: write the header only
+if (nrow(ptato_vcf) == 0) {
+  meta(header(ptato_vcf))$PTAprobCutoff <- DataFrame("Value" = '"0.5 (NA - NA)"', row.names = "PTAprobCutoff")
+  outvcf <- file(out_vcf_fname, open="a")
+  writeVcf(ptato_vcf, outvcf)
+  quit(save = "no")
+}
+
 walker_vcf <- readVcf( walker_vcf_fname )
 
 ptato_gr <- granges(ptato_vcf)

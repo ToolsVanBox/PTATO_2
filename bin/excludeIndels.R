@@ -11,10 +11,23 @@ out_vcf_fname <- args[4]
 indels_vcf <- readVcf(indels_vcf_fname)
 rownames(indels_vcf) <- paste(as.character(seqnames(indels_vcf)),start(indels_vcf),sep=":")
 
+meta(header(indels_vcf))$PTArandomforest <- DataFrame("Value" = paste0('"', args[1], ' ', '"'), row.names = "PTArandomforest")
+geno(header(indels_vcf))["PTAprob",] = list("3","Float","PTA probability values")
+
+# A cell without indels (e.g. no somatic calls at all, then the context bed is empty too): write the header only
+if (nrow(indels_vcf) == 0) {
+  writeVcf(indels_vcf, out_vcf_fname)
+  quit(save = "no")
+}
+
 excludelist_vcf <- readVcf(excludeindellist_fname)
 rownames(excludelist_vcf) <- paste(as.character(seqnames(excludelist_vcf)),start(excludelist_vcf),sep=":")
 
-context_df <- read.table(context_fname)
+if (file.size(context_fname) > 0) {
+  context_df <- read.table(context_fname)
+} else {
+  context_df <- data.frame(V1 = character(), V2 = integer(), V3 = integer(), V4 = character())
+}
 PTAprob <- rep(0,nrow(indels_vcf))
 PTAprob[which(rownames(indels_vcf) %in% rownames(excludelist_vcf))] <- 1
 
@@ -29,8 +42,6 @@ PTAprob[which(indels_vcf_df$muttype == "C_insertion-5+" | indels_vcf_df$muttype 
 
 PTAprob <- as.list(as.data.frame(mapply(c,PTAprob,PTAprob,PTAprob)))
 
-meta(header(indels_vcf))$PTArandomforest <- DataFrame("Value" = paste0('"', args[1], ' ', '"'), row.names = "PTArandomforest")
-geno(header(indels_vcf))["PTAprob",] = list("3","Float","PTA probability values")
 geno(indels_vcf)$PTAprob <- matrix(PTAprob,ncol=1)
 
 writeVcf(indels_vcf, out_vcf_fname)
