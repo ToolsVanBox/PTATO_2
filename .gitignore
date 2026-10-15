@@ -2,3 +2,4 @@ demo
 .nextflow*
 work/
 tests/output/
+tests/output_runconfig/
