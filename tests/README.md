@@ -10,3 +10,4 @@ Two stub checks (run from anywhere):
   thresholds_ini and the publish switches set like a real run.config; results must land in
   `tests/output_runconfig/TESTRUN/`, no "null value" warning may appear, and
   `find tests/output_runconfig/TESTRUN/intermediate -type f | wc -l` must be 0 (the run.config switches win).
+- `--gnomad_annotation false` on the command line: 76 tasks instead of 77 (no BCFTOOLS_ANNOTATE_GNOMAD).

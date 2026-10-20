@@ -6,6 +6,7 @@ include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
 include { TABIX_BGZIPTABIX as SnpSift_bgziptabix; TABIX_BGZIPTABIX as smurf_bgziptabix; TABIX_BGZIPTABIX as walker_bgziptabix; TABIX_BGZIPTABIX as excludeIndels_bgziptabix; TABIX_BGZIPTABIX as test_snv_rf_bgziptabix; TABIX_BGZIPTABIX as ptatoFilter_bgziptabix; TABIX_BGZIPTABIX as intersectPTATO_bgziptabix; TABIX_BGZIPTABIX as ptatoIndelFilter_bgziptabix } from '../modules/nf-core/tabix/bgziptabix/main'
 include { TABIX_TABIX as shapeit_tabix } from '../modules/nf-core/tabix/tabix/main'
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
+include { BCFTOOLS_ANNOTATE_GNOMAD } from '../modules/local/gnomad/annotate/main'
 include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main' 
 include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
 include { mergeABtable } from '../modules/local/ShortVariants/ABtables/MergeABtables/main' 
@@ -55,14 +56,26 @@ workflow ShortVariants {
         ch_germline_vcf = fromNfcore( SnpSift_bgziptabix.out.gz_tbi )
 
 
+        // gnomAD common-allele marker (INFO/GNOMAD_COMMON, ASAP's module and resource) on the VCF that goes into SMuRF;
+        // SMuRF filters those alleles as KnownVariant (thresholds.ini: known_variant_info = GNOMAD_COMMON)
+        if ( params.gnomad_annotation.toString().toBoolean() ) {
+            def gnomad = file( params.gnomad_common, checkIfExists: true )
+            def gnomad_tbi = file( "${params.gnomad_common}.tbi", checkIfExists: true )
+            BCFTOOLS_ANNOTATE_GNOMAD( input_vcfs, channel.value( [ gnomad, gnomad_tbi ] ) )
+            ch_smurf_vcfs = BCFTOOLS_ANNOTATE_GNOMAD.out.vcf.join( BCFTOOLS_ANNOTATE_GNOMAD.out.tbi )
+        } else {
+            ch_smurf_vcfs = input_vcfs
+        }
+
         // SMuRF + bgzip + tabix 
-        def config = file( params.smurf.config, checkIfExists: true )
+        def thresholds = file( params.thresholds_ini, checkIfExists: true )
+        def blacklist = file( params.smurf.blacklist, checkIfExists: true )
         ch_grouped_bams = bams
             .map { meta, bam, bai ->
                 tuple(meta.run_id, meta.id, bam, bai, meta )
             }
             .groupTuple(by: 0)
-        ch_smurf_input = input_vcfs // tabix.out
+        ch_smurf_input = ch_smurf_vcfs
             .map { meta, vcf, tbi->
                 tuple(meta.run_id, meta.id, vcf, tbi)
                 }
@@ -89,7 +102,7 @@ workflow ShortVariants {
                     bulk_name             // val(bulk_name)      - String ID of normal sample
                 )
             } 
-        smurf(ch_smurf_input, config)
+        smurf(ch_smurf_input, thresholds, blacklist)
         smurf_bgziptabix( toNfcore( smurf.out.smurf_filtered_single_vcf
             .transpose()
             .map{ donor_id, somatic_vcf ->
