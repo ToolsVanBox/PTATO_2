@@ -45,13 +45,13 @@ workflow PTATO {
 
 
     // Quality control before the real pipeline starts  
-    if ( params.run.PreQC ){
+    if ( params.run.PreQC.toString().toBoolean() ){
         PreQC( ch_input_bams, ch_fasta, ch_fai )
     }
     
 
     // Variant calling 
-    if ( params.run.ShortVariants ){
+    if ( params.run.ShortVariants.toString().toBoolean() ){
         ShortVariants( ch_input_vcf, ch_input_bams )
     }
 
@@ -59,7 +59,7 @@ workflow PTATO {
     // Filter variants 
 
     // CNV calling 
-    if ( params.run.CNV ){
+    if ( params.run.CNV.toString().toBoolean() ){
         CNVs( ch_input_bams, ch_input_vcf, ch_fasta, ch_fai, ch_dict )
     }
 

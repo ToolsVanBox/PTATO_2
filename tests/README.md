@@ -7,5 +7,6 @@ File endings like `.bam_stub` are deliberate: the content is never read.
 Two stub checks (run from anywhere):
 - `nextflow run main.nf -profile test -stub-run` - the whole pipeline wiring.
 - `nextflow run main.nf -profile test -stub-run -c tests/run_config_check.config` - the same, with out_dir / run_id /
-  thresholds_ini set like a real run.config; results must land in `tests/output_runconfig/TESTRUN/` and no
-  "null value" warning may appear.
+  thresholds_ini and the publish switches set like a real run.config; results must land in
+  `tests/output_runconfig/TESTRUN/`, no "null value" warning may appear, and
+  `find tests/output_runconfig/TESTRUN/intermediate -type f | wc -l` must be 0 (the run.config switches win).
