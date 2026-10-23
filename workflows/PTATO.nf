@@ -7,6 +7,7 @@ include { samplesheetToList } from 'plugin/nf-schema'
 include { PreQC } from '../subworkflows/PreQC.nf'
 include { ShortVariants } from '../subworkflows/short_variants.nf'
 include { CNVs } from '../subworkflows/CNVs.nf'
+include { ResolveomeFilter } from '../subworkflows/resolveome_filter.nf'
 
 
 workflow PTATO {
@@ -50,9 +51,17 @@ workflow PTATO {
     }
     
 
+    // ResolveOME kits: remove the kit's artefact SNVs from the VCF first (off by default)
+    if ( params.run.ResolveomeFilter.toString().toBoolean() ){
+        ResolveomeFilter( ch_input_vcf, ch_input_bams, fasta, fai )
+        ch_calling_vcf = ResolveomeFilter.out.vcf
+    } else {
+        ch_calling_vcf = ch_input_vcf
+    }
+
     // Variant calling 
     if ( params.run.ShortVariants.toString().toBoolean() ){
-        ShortVariants( ch_input_vcf, ch_input_bams )
+        ShortVariants( ch_calling_vcf, ch_input_bams )
     }
 
 
@@ -60,7 +69,7 @@ workflow PTATO {
 
     // CNV calling 
     if ( params.run.CNV.toString().toBoolean() ){
-        CNVs( ch_input_bams, ch_input_vcf, ch_fasta, ch_fai, ch_dict )
+        CNVs( ch_input_bams, ch_calling_vcf, ch_fasta, ch_fai, ch_dict )
     }
 
 
@@ -139,6 +148,10 @@ def vcfSampleNames(vcf) {
 def checkThresholds() {
     def ini = params.read_thresholds.call(params.thresholds_ini)
     def required = [ PTATO: [ 'walker_min_precision' ] ]
+    if ( params.run.ResolveomeFilter.toString().toBoolean() ) {
+        required.ResolveOME = [ 'median_vaf_min', 'median_vaf_inclusive', 'sd_bpstart_min', 'min_alt_reads_strand',
+                                'base_quality', 'mapping_quality' ]
+    }
     def missing = required.collectMany { section, keys -> keys.findAll { key -> !ini[section]?.get(key) }.collect { key -> "[${section}] ${key}" } }
     if ( missing ) {
         error( "thresholds file ${params.thresholds_ini} lacks: ${missing.join(', ')}" )
