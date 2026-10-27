@@ -3,6 +3,7 @@ nextflow.enable.dsl=2
 
 // Include modules 
 include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
+include { GERMLINE_BIALLELIC_SNVS } from '../modules/local/ShortVariants/biallelic_snvs/main'
 include { TABIX_BGZIPTABIX as SnpSift_bgziptabix; TABIX_BGZIPTABIX as smurf_bgziptabix; TABIX_BGZIPTABIX as walker_bgziptabix; TABIX_BGZIPTABIX as excludeIndels_bgziptabix; TABIX_BGZIPTABIX as test_snv_rf_bgziptabix; TABIX_BGZIPTABIX as ptatoFilter_bgziptabix; TABIX_BGZIPTABIX as intersectPTATO_bgziptabix; TABIX_BGZIPTABIX as ptatoIndelFilter_bgziptabix } from '../modules/nf-core/tabix/bgziptabix/main'
 include { TABIX_TABIX as shapeit_tabix } from '../modules/nf-core/tabix/tabix/main'
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
@@ -40,7 +41,14 @@ workflow ShortVariants {
             .collect() 
 
         // Create germline vcf with all annotation fields for downstream steps 
-        ch_snpsift_input = input_vcfs
+        // only biallelic SNVs into the germline path (params.germline_biallelic_snvs; phase B3)
+        if ( params.germline_biallelic_snvs.toString().toBoolean() ) {
+            GERMLINE_BIALLELIC_SNVS( input_vcfs )
+            ch_germline_source = GERMLINE_BIALLELIC_SNVS.out.vcf
+        } else {
+            ch_germline_source = input_vcfs
+        }
+        ch_snpsift_input = ch_germline_source
             .combine(ch_normal_id)
             .map { meta, vcf, tbi, normal_ids ->
                 tuple(
