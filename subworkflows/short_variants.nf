@@ -103,12 +103,31 @@ workflow ShortVariants {
                 )
             } 
         smurf(ch_smurf_input, thresholds, blacklist)
-        smurf_bgziptabix( toNfcore( smurf.out.smurf_filtered_single_vcf
-            .transpose()
-            .map{ donor_id, somatic_vcf ->
-                    def sample_id = somatic_vcf.getName().toString().replaceAll(/.SMuRF.filtered.vcf$/, '')
-                [ donor_id, sample_id, somatic_vcf ]
-            }) )
+        // per-cell VCFs <germline_sample_id>_<cell>.SMuRF.filtered.vcf -> [ donor_id, '<germline_sample_id>_<cell>', vcf ],
+        // the cell checked against the samplesheet's cells (phase B3: was a regex on the file name). SMuRF writes a
+        // file for every non-control sample of the VCF; one without a BAM in the samplesheet is skipped with a warning.
+        ch_smurf_cells = ch_smurf_input
+            .map{ donor_id, germline_sample_id, _vcf, _tbi, bam_sample_ids, _bams, _bais, bulk_name ->
+                def ids = bam_sample_ids instanceof List ? bam_sample_ids : [ bam_sample_ids ]
+                [ donor_id, germline_sample_id, ids.findAll{ s -> s != bulk_name } ]
+            }
+        ch_smurf_per_cell = smurf.out.smurf_filtered_single_vcf
+            .join( ch_smurf_cells, by: 0 )
+            .flatMap{ donor_id, vcfs, germline_sample_id, cells ->
+                def suffix = '.SMuRF.filtered.vcf'
+                def prefix = "${germline_sample_id}_".toString()
+                (vcfs instanceof List ? vcfs : [ vcfs ]).collect{ f ->
+                    def name = f.getName().toString()
+                    def cell = ( name.startsWith(prefix) && name.endsWith(suffix) ) ?
+                        name.substring(prefix.size(), name.size() - suffix.size()) : null
+                    if ( !(cell in cells) ) {
+                        log.warn "SMuRF wrote ${name}, which is not a cell of the samplesheet - skipped"
+                        return null
+                    }
+                    [ donor_id, "${germline_sample_id}_${cell}".toString(), f ]
+                }.findAll{ x -> x != null }
+            }
+        smurf_bgziptabix( toNfcore( ch_smurf_per_cell ) )
         ch_somatic_vcf = fromNfcore( smurf_bgziptabix.out.gz_tbi )
         
 
@@ -120,20 +139,13 @@ workflow ShortVariants {
         input_germline_vcfs_chroms = ch_germline_vcf.combine( chroms )
         shapeit( input_germline_vcfs_chroms, chr_ref, chr_maps )
         // phased VCFs are already compressed: index only (the file itself travels in meta.vcf)
+        // the chromosome travels in meta (phase B3: was parsed back from the file name)
         shapeit_tabix( shapeit.out
-            .map{ donor_id, sample_id, _chrom, phased_vcf ->
-            [ [ id: phased_vcf.name, donor_id: donor_id, sample_id: sample_id, vcf: phased_vcf ], phased_vcf ]
+            .map{ donor_id, sample_id, chrom, phased_vcf ->
+            [ [ id: phased_vcf.name, donor_id: donor_id, sample_id: sample_id, chrom: chrom, vcf: phased_vcf ], phased_vcf ]
             } )
         phased_vcfs = shapeit_tabix.out.tbi
-            .map{ meta, vcf_tbi ->
-            def donor_id = meta.donor_id
-            def sample_id = meta.sample_id
-            def vcf_gz = meta.vcf
-            def vcf_name = vcf_gz.getName()
-            def m = vcf_name =~ /.+\.(.+?)\.phased.vcf.gz/
-            def chrom = m[0][1]
-            [ donor_id, sample_id, chrom, vcf_gz, vcf_tbi ]
-            }
+            .map{ meta, vcf_tbi -> [ meta.donor_id, meta.sample_id, meta.chrom, meta.vcf, vcf_tbi ] }
         AB_input = phased_vcfs
             .combine( ch_germline_vcf, by: 0 )
             .combine( ch_somatic_vcf, by: 0 )
