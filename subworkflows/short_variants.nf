@@ -4,6 +4,7 @@ nextflow.enable.dsl=2
 // Include modules 
 include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
 include { GERMLINE_BIALLELIC_SNVS } from '../modules/local/ShortVariants/biallelic_snvs/main'
+include { PTATO_SUMMARY } from '../modules/local/ShortVariants/summary/main'
 include { TABIX_BGZIPTABIX as SnpSift_bgziptabix; TABIX_BGZIPTABIX as smurf_bgziptabix; TABIX_BGZIPTABIX as walker_bgziptabix; TABIX_BGZIPTABIX as excludeIndels_bgziptabix; TABIX_BGZIPTABIX as test_snv_rf_bgziptabix; TABIX_BGZIPTABIX as ptatoFilter_bgziptabix; TABIX_BGZIPTABIX as intersectPTATO_bgziptabix; TABIX_BGZIPTABIX as ptatoIndelFilter_bgziptabix } from '../modules/nf-core/tabix/bgziptabix/main'
 include { TABIX_TABIX as shapeit_tabix } from '../modules/nf-core/tabix/tabix/main'
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
@@ -277,6 +278,15 @@ workflow ShortVariants {
             , by: [0] )
         intersectPTATO( input_intersect_vcfs )
         intersectPTATO_bgziptabix( toNfcore( intersectPTATO.out ) )
+
+        // summary table per batch (phase B3): per cell SMuRF calls, cutoff, PASS SNVs / indels, Walker flags
+        ch_summary_input = ch_somatic_vcf
+            .map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] }
+            .join( fromNfcore( ptatoFilter_bgziptabix.out.gz_tbi ).map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] }, by: [0,1] )
+            .join( ptatoCutoff.out.map{ donor_id, sample_id, _table, cutoff -> [ donor_id, sample_id, cutoff ] }, by: [0,1] )
+            .join( fromNfcore( ptatoIndelFilter_bgziptabix.out.gz_tbi ).map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] }, by: [0,1] )
+            .groupTuple( by: 0 )
+        PTATO_SUMMARY( ch_summary_input )
         //*/
 
         // + merge 
