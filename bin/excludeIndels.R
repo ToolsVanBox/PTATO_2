@@ -1,4 +1,10 @@
 #!/usr/bin/env Rscript
+.getSourceDir <- function() {
+  cmdArgs <- commandArgs(trailingOnly=FALSE)
+  match <- grep("--file=", cmdArgs)
+  dirname(gsub("--file=", "", cmdArgs[match]))
+}
+source(file.path(.getSourceDir(), "functions", "indel_muttype.R"))
 library(VariantAnnotation)
 
 # Get arguments
@@ -31,14 +37,11 @@ if (file.size(context_fname) > 0) {
 PTAprob <- rep(0,nrow(indels_vcf))
 PTAprob[which(rownames(indels_vcf) %in% rownames(excludelist_vcf))] <- 1
 
-muttype_df <- context_df[,1:3]
-colnames(muttype_df) <- c('seqnames','start','end')
-muttype_df$muttype <- gsub(".+\\((.+)\\).+","\\1",context_df$V4)
-
-indels_vcf_df <- as.data.frame(granges(indels_vcf))
-indels_vcf_df$start <- indels_vcf_df$start-1
-indels_vcf_df <- merge(indels_vcf_df,muttype_df,by=c('seqnames','start','end'), all.x = TRUE, sort = FALSE)
-PTAprob[which(indels_vcf_df$muttype == "C_insertion-5+" | indels_vcf_df$muttype == "T_insertion-5+")] <- 1
+# indel type per VCF record, in VCF order (phase B1: was merge(sort = FALSE), not in VCF order)
+gr <- granges(indels_vcf)
+muttype <- indel_muttype(seqnames(gr), start(gr) - 1, end(gr), context_df[, 1], context_df[, 2], context_df[, 3],
+                         context_df[, 4])
+PTAprob[which(muttype == "C_insertion-5+" | muttype == "T_insertion-5+")] <- 1
 
 PTAprob <- as.list(as.data.frame(mapply(c,PTAprob,PTAprob,PTAprob)))
 

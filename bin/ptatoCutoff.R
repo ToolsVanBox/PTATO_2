@@ -34,8 +34,8 @@ PTAprob1 <- as.numeric(geno(ptato_vcf)$PTAprob[,,1])
 PTAprob2 <- as.numeric(geno(ptato_vcf)$PTAprob[,,2])
 PTAprob3 <- as.numeric(geno(ptato_vcf)$PTAprob[,,3])
 PTAprob <- PTAprob1
-PTAprob[which(PTAprob == 0 | is.na(PTAprob))] <- PTAprob2[which(PTAprob == 0 | is.na(PTAprob))]
-PTAprob[which(PTAprob == 0 | is.na(PTAprob))] <- PTAprob3[which(PTAprob == 0 | is.na(PTAprob))]
+PTAprob[which(is.na(PTAprob))] <- PTAprob2[which(is.na(PTAprob))]
+PTAprob[which(is.na(PTAprob))] <- PTAprob3[which(is.na(PTAprob))]
 ptato_gr_df$PTAprob <- PTAprob
 
 walker_gr <- granges(walker_vcf)
@@ -103,8 +103,8 @@ if ( length(grep("indels.ptato",ptato_vcf_fname)) > 0 ) {
   PTAprob2 <- as.numeric(geno(ptato_vcf)$PTAprob[,,2])
   PTAprob3 <- as.numeric(geno(ptato_vcf)$PTAprob[,,3])
   PTAprob <- PTAprob1
-  PTAprob[which(PTAprob == 0 | is.na(PTAprob))] <- PTAprob2[which(PTAprob == 0 | is.na(PTAprob))]
-  PTAprob[which(PTAprob == 0 | is.na(PTAprob))] <- PTAprob3[which(PTAprob == 0 | is.na(PTAprob))]
+  PTAprob[which(is.na(PTAprob))] <- PTAprob2[which(is.na(PTAprob))]
+  PTAprob[which(is.na(PTAprob))] <- PTAprob3[which(is.na(PTAprob))]
   ptato_gr$PTAprob <- PTAprob
 
   # Makes a list with two mutation matrices. Each matrix contains the mutation profiles at different PTAprobsCutoffs. One matrix contains the mutations passing the filter (eg PTAprob of variant <= Cutoff), the other contains the mutations failing the filter (eg PTAprob of variant > Cutoff)
@@ -123,32 +123,47 @@ if ( length(grep("indels.ptato",ptato_vcf_fname)) > 0 ) {
     return(mut_mat_sample)
   }
 
-  mut_mat_cosim <- calc_cosim_mutmat(gr = ptato_gr)
+  # Cosine-similarity cutoff. Phase B1: in tryCatch - with few variants the clustering can fail (too few profiles
+  # for cutree(k = 4), or an empty cluster 3); then this half is NA instead of stopping the task.
+  PTAprob_cutoff_cluster <- tryCatch({
+    mut_mat_cosim <- calc_cosim_mutmat(gr = ptato_gr)
 
-  # Calculate the cosine similarities between all the mutation profiles (of the mutations < than that specific cutoff) at each different cutoff
-  cos_sim_matrix <- cos_sim_matrix(mut_mat_cosim[["PASS"]], mut_mat_cosim[["PASS"]])
+    # Calculate the cosine similarities between all the mutation profiles (of the mutations < than that specific cutoff) at each different cutoff
+    cos_sim_matrix <- cos_sim_matrix(mut_mat_cosim[["PASS"]], mut_mat_cosim[["PASS"]])
 
-  # The first profiles are excluded, because they contain too few variants
-  cos_sim_matrix_sub <- cos_sim_matrix[8:nrow(cos_sim_matrix),8:ncol(cos_sim_matrix)]
-  na_rows <- which(rowSums(cos_sim_matrix_sub,na.rm = T) == 0)
-  if ( length(na_rows) > 0) {
-   cos_sim_matrix_sub <- cos_sim_matrix_sub[-na_rows,-na_rows]
-  }
+    # The first profiles are excluded, because they contain too few variants
+    cos_sim_matrix_sub <- cos_sim_matrix[8:nrow(cos_sim_matrix),8:ncol(cos_sim_matrix)]
+    na_rows <- which(rowSums(cos_sim_matrix_sub,na.rm = T) == 0)
+    if ( length(na_rows) > 0) {
+     cos_sim_matrix_sub <- cos_sim_matrix_sub[-na_rows,-na_rows]
+    }
 
-  # Cluster the mutation profiles of each different cutoff (code from MutationalPatterns)
+    # Cluster the mutation profiles of each different cutoff (code from MutationalPatterns)
+    hc.sample <- hclust(dist(cos_sim_matrix_sub), method = "complete")
 
-  hc.sample <- hclust(dist(cos_sim_matrix_sub), method = "complete")
-
-  # Divide the cosine similarity matrix in four clusters (1 = true pos (low number, low PTAprobs), 2 = mostly true pos, 3 = mix of true+false pos, 4 = false pos, high PTAprobs)
-  sub_grp <- cutree(hc.sample, k = 4)
-  # The mean value of the third cluster (containing a mix of true and false positives) is taken as the Cosine Similarity cutoff
-  PTAprob_cutoff_cluster <- mean(as.numeric(names(sub_grp[sub_grp == 3])))
+    # Divide the cosine similarity matrix in four clusters (1 = true pos (low number, low PTAprobs), 2 = mostly true pos, 3 = mix of true+false pos, 4 = false pos, high PTAprobs)
+    sub_grp <- cutree(hc.sample, k = 4)
+    # The mean value of the third cluster (containing a mix of true and false positives) is taken as the Cosine Similarity cutoff
+    mean(as.numeric(names(sub_grp[sub_grp == 3])))
+  }, error = function(e) {
+    message("ptatoCutoff.R: no cosine-similarity cutoff for this cell (", conditionMessage(e), ")")
+    NA
+  })
+  if (is.nan(PTAprob_cutoff_cluster)) PTAprob_cutoff_cluster <- NA
 
   # Calculate the final PTAprob cutoff.
   # If the precision-recall of the linked-read (walker) cutoff is too low (< prec_cutoff, which is normally 0.5), only the Cosine Similarity cutoff is taken as the final cutoff. Else the mean of the linked-read and cosine similarity cutoff is taken as the final PTAprob cutoff
-  if ( mean(prec_rec$precision) < prec_cutoff ) {
+  # Phase B1: prec_cutoff compared as a number (v1 compared with the string); if the cosine cutoff is NA and the
+  # Walker cutoff is usable, the Walker cutoff alone is used; if neither, NA (ptatoFilter.R then uses 0.5).
+  precision <- mean(prec_rec$precision)
+  walker_usable <- !is.na(precision) && precision >= as.numeric(prec_cutoff) &&
+                   !is.na(suppressWarnings(as.numeric(PTAprob_cutoff_walker)))
+  if ( !walker_usable ) {
     PTAprob_cutoff_conf <- c(PTAprob_cutoff_walker,PTAprob_cutoff_cluster)
     PTAprob_cutoff <- PTAprob_cutoff_cluster
+  } else if ( is.na(PTAprob_cutoff_cluster) ) {
+    PTAprob_cutoff_conf <- c(as.numeric(PTAprob_cutoff_walker), NA)
+    PTAprob_cutoff <- as.numeric(PTAprob_cutoff_walker)
   } else {
     PTAprob_cutoff_conf <- as.numeric(c(PTAprob_cutoff_walker,PTAprob_cutoff_cluster))
     PTAprob_cutoff <- mean(PTAprob_cutoff_conf)

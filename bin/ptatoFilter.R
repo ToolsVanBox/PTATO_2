@@ -26,8 +26,8 @@ PTAprob1 <- as.numeric(geno(ptato_vcf)$PTAprob[,,1])
 PTAprob2 <- as.numeric(geno(ptato_vcf)$PTAprob[,,2])
 PTAprob3 <- as.numeric(geno(ptato_vcf)$PTAprob[,,3])
 PTAprob <- PTAprob1
-PTAprob[which(PTAprob == 0 | is.na(PTAprob))] <- PTAprob2[which(PTAprob == 0 | is.na(PTAprob))]
-PTAprob[which(PTAprob == 0 | is.na(PTAprob))] <- PTAprob3[which(PTAprob == 0 | is.na(PTAprob))]
+PTAprob[which(is.na(PTAprob))] <- PTAprob2[which(is.na(PTAprob))]
+PTAprob[which(is.na(PTAprob))] <- PTAprob3[which(is.na(PTAprob))]
 
 ptato_gr_df$PTAprob <- PTAprob
 
@@ -42,11 +42,23 @@ if (is.na(PTAprob_cutoff)) {
 }
 PTAprob_cutoff_conf <- paste(as.numeric(PTAprob_cutoff_values[2]),'-',as.numeric(PTAprob_cutoff_values[3]))
 
-low_ws_rownames <- rownames(walker_gr_df[which(walker_gr_df$WS < 1),])
 myfilteredrows <- which(ptato_gr_df$PTAprob <= PTAprob_cutoff)
-
 ptatofilter_vcf <- ptato_vcf[myfilteredrows,]
-ptatofilter_vcf[!rownames(ptatofilter_vcf) %in% low_ws_rownames,]
+
+# Walker (linked reads): flag, do not filter (decided 2026-10-08). v1 had a line meant to remove WS < 1 calls whose
+# result was never assigned, so it did nothing. Now a PASS call that Walker contradicts in this cell (WS < 1; no WS =
+# no informative reads) gets INFO/WalkerContradicted. Matched on CHROM:POS:REF:ALT, not on row names.
+vkey <- function(v) {
+  rr <- rowRanges(v)
+  paste(as.character(seqnames(rr)), start(rr), as.character(rr$REF),
+        vapply(rr$ALT, function(x) as.character(x)[1], ""), sep = ":")
+}
+contradicted <- vkey(walker_vcf)[which(walker_gr_df$WS < 1)]
+flag_row <- DataFrame(Number = "0", Type = "Flag",
+                      Description = "Walker (linked reads) contradicts this variant in this cell (WS < 1); flag only, not filtered")
+rownames(flag_row) <- "WalkerContradicted"
+info(header(ptatofilter_vcf)) <- rbind(info(header(ptatofilter_vcf)), flag_row)
+info(ptatofilter_vcf)$WalkerContradicted <- vkey(ptatofilter_vcf) %in% contradicted
 
 meta(header(ptatofilter_vcf))$PTAprobCutoff <- DataFrame("Value" = paste0('"', PTAprob_cutoff, ' (', PTAprob_cutoff_conf, ')', '"'), row.names = "PTAprobCutoff")
 

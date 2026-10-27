@@ -25,8 +25,8 @@ PTAprob1 <- as.numeric(geno(ptato_vcf)$PTAprob[,,1])
 PTAprob2 <- as.numeric(geno(ptato_vcf)$PTAprob[,,2])
 PTAprob3 <- as.numeric(geno(ptato_vcf)$PTAprob[,,3])
 PTAprob <- PTAprob1
-PTAprob[which(PTAprob == 0 | is.na(PTAprob))] <- PTAprob2[which(PTAprob == 0 | is.na(PTAprob))]
-PTAprob[which(PTAprob == 0 | is.na(PTAprob))] <- PTAprob3[which(PTAprob == 0 | is.na(PTAprob))]
+PTAprob[which(is.na(PTAprob))] <- PTAprob2[which(is.na(PTAprob))]
+PTAprob[which(is.na(PTAprob))] <- PTAprob3[which(is.na(PTAprob))]
 ptato_gr$PTAprob <- PTAprob
 
 # Makes a list with two mutation matrices. Each matrix contains the mutation profiles at different PTAprobsCutoffs. One matrix contains the mutations passing the filter (eg PTAprob of variant <= Cutoff), the other contains the mutations failing the filter (eg PTAprob of variant > Cutoff)
