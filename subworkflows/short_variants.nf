@@ -5,7 +5,8 @@ nextflow.enable.dsl=2
 include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
 include { GERMLINE_BIALLELIC_SNVS } from '../modules/local/ShortVariants/biallelic_snvs/main'
 include { PTATO_SUMMARY } from '../modules/local/ShortVariants/summary/main'
-include { TABIX_BGZIPTABIX as SnpSift_bgziptabix; TABIX_BGZIPTABIX as smurf_bgziptabix; TABIX_BGZIPTABIX as walker_bgziptabix; TABIX_BGZIPTABIX as excludeIndels_bgziptabix; TABIX_BGZIPTABIX as test_snv_rf_bgziptabix; TABIX_BGZIPTABIX as ptatoFilter_bgziptabix; TABIX_BGZIPTABIX as intersectPTATO_bgziptabix; TABIX_BGZIPTABIX as ptatoIndelFilter_bgziptabix } from '../modules/nf-core/tabix/bgziptabix/main'
+include { PTATO_DONOR_VCF } from '../modules/local/ShortVariants/summary/donor_vcf'
+include { TABIX_BGZIPTABIX as SnpSift_bgziptabix; TABIX_BGZIPTABIX as smurf_bgziptabix; TABIX_BGZIPTABIX as walker_bgziptabix; TABIX_BGZIPTABIX as excludeIndels_bgziptabix; TABIX_BGZIPTABIX as test_snv_rf_bgziptabix; TABIX_BGZIPTABIX as ptatoFilter_bgziptabix; TABIX_BGZIPTABIX as intersectPTATO_bgziptabix; TABIX_BGZIPTABIX as ptatoIndelFilter_bgziptabix; TABIX_BGZIPTABIX as donorVcf_bgziptabix } from '../modules/nf-core/tabix/bgziptabix/main'
 include { TABIX_TABIX as shapeit_tabix } from '../modules/nf-core/tabix/tabix/main'
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 include { BCFTOOLS_ANNOTATE_GNOMAD } from '../modules/local/gnomad/annotate/main'
@@ -287,6 +288,18 @@ workflow ShortVariants {
             .join( fromNfcore( ptatoIndelFilter_bgziptabix.out.gz_tbi ).map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] }, by: [0,1] )
             .groupTuple( by: 0 )
         PTATO_SUMMARY( ch_summary_input )
+
+        // annotated donor VCF per batch (phase B3): PTAprob used, PASS/FAIL, Walker score and flag per cell
+        def vcf_only = { ch -> ch.map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] } }
+        ch_donor_vcf_input = vcf_only.call( ch_snv_ptato_vcf )
+            .join( vcf_only.call( fromNfcore( ptatoFilter_bgziptabix.out.gz_tbi ) ), by: [0,1] )
+            .join( vcf_only.call( ch_indel_ptato_vcf ), by: [0,1] )
+            .join( vcf_only.call( fromNfcore( ptatoIndelFilter_bgziptabix.out.gz_tbi ) ), by: [0,1] )
+            .join( vcf_only.call( ch_walker_vcf ), by: [0,1] )
+            .join( ptatoCutoff.out.map{ donor_id, sample_id, _table, cutoff -> [ donor_id, sample_id, cutoff ] }, by: [0,1] )
+            .groupTuple( by: 0 )
+        PTATO_DONOR_VCF( ch_donor_vcf_input )
+        donorVcf_bgziptabix( toNfcore( PTATO_DONOR_VCF.out.vcf.map{ run_id, vcf -> [ run_id, run_id, vcf ] } ) )
         //*/
 
         // + merge 
