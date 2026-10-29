@@ -14,6 +14,7 @@ cell by the sample name in their VCF header:
 Run 2.0.0 with publish_intermediate = true, so its per-cell SMuRF and Walker VCFs are published.
 Walker: WS >= 1000 supports, WS < 1 contradicts (no informative reads: no WS). Lower contradicted share = cleaner.
 """
+import collections
 import gzip
 import math
 import os
@@ -29,7 +30,7 @@ def opener(path):
 
 def find(root, pattern):
     rx = re.compile(pattern)
-    for d, _, files in os.walk(root):
+    for d, _, files in os.walk(root, followlinks=True):   # published folders may be symlinks
         for f in files:
             if rx.search(f):
                 yield os.path.join(d, f)
@@ -58,14 +59,19 @@ def is_snv(cols):
     return len(cols[3]) == 1 and all(len(a) == 1 for a in cols[4].split(','))
 
 
-def by_cell(root, pattern, single_sample=True):
-    out = {}
+def by_cell(root, pattern, label, single_sample=True):
+    out, found, skipped = {}, 0, collections.Counter()
     for path in find(root, pattern):
+        found += 1
         _, samples = header(path)
         if single_sample and len(samples) != 1:
+            skipped['%d samples in header' % len(samples)] += 1
             continue
         if samples:
             out[samples[-1]] = path
+    # diagnostics on stderr (counts only): which files were found and why some were not used
+    sys.stderr.write('%s\t%s: %d files found, %d used%s\n' % (os.path.basename(root.rstrip('/')), label, found, len(out),
+                     ''.join(', %d skipped (%s)' % (n, why) for why, n in skipped.items())))
     return out
 
 
@@ -80,10 +86,10 @@ def wilson(k, n):
 
 
 def run_stats(root):
-    smurf = by_cell(root, r'\.SMuRF\.filtered\.vcf(\.gz)?$')
-    snv_pass = by_cell(root, r'\.snvs\.ptato\.filtered\.vcf\.gz$')
-    indel_pass = by_cell(root, r'\.indels\.ptato\.filtered\.vcf\.gz$')
-    walker = by_cell(root, r'\.walker\.vcf\.gz$')
+    smurf = by_cell(root, r'\.SMuRF\.filtered\.vcf(\.gz)?$', 'SMuRF per cell')
+    snv_pass = by_cell(root, r'\.snvs\.ptato\.filtered\.vcf\.gz$', 'PTATO PASS SNVs')
+    indel_pass = by_cell(root, r'\.indels\.ptato\.filtered\.vcf\.gz$', 'PTATO PASS indels')
+    walker = by_cell(root, r'\.walker\.vcf\.gz$', 'Walker')
     stats = {}
     for cell in set(smurf) | set(snv_pass):
         s = {}
