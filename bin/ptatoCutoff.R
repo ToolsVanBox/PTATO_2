@@ -12,6 +12,10 @@ walker_vcf_fname = args[2]
 ref_genome = args[3]
 prec_cutoff = args[4]
 out_table_fname = args[5]
+# Phase B4 (optional; default 25 / 0.005): the cosine cutoff is the median over n_replicates computations on the
+# cell's PTAprob plus normal noise (sd = noise_sd, seed fixed). 1 and 0 reproduce the single computation of v1.
+n_replicates <- if (length(args) >= 6) as.integer(args[6]) else 25L
+noise_sd <- if (length(args) >= 7) as.numeric(args[7]) else 0.005
 
 library( ref_genome, character.only = TRUE )
 genome <- gsub(ref_genome, pattern = ".*\\.", replacement = "") # assuming the ref_genome is BSgenome object (eg BSgenome.Hsapiens.UCSC.hg38)
@@ -109,11 +113,13 @@ if ( length(grep("indels.ptato",ptato_vcf_fname)) > 0 ) {
 
   # Makes a list with two mutation matrices. Each matrix contains the mutation profiles at different PTAprobsCutoffs. One matrix contains the mutations passing the filter (eg PTAprob of variant <= Cutoff), the other contains the mutations failing the filter (eg PTAprob of variant > Cutoff)
   # Additionally, the original PTAprobCutoff as determined by PTATO is also included in the list
+  # Makes a list with two mutation matrices. Each matrix contains the mutation profiles at different PTAprobsCutoffs. One matrix contains the mutations passing the filter (eg PTAprob of variant <= Cutoff), the other contains the mutations failing the filter (eg PTAprob of variant > Cutoff)
+  # Additionally, the original PTAprobCutoff as determined by PTATO is also included in the list
+  # (v1 route; used only when the fast route below fails its self-check)
   calc_cosim_mutmat <- function(gr, cutoffs =  seq(0.1, 0.8, 0.025)){
     grl_cosim <- list()
     grl_removed <- list()
     for(cutoff in cutoffs){
-      #print(cutoff)
       grl_cosim[[as.character(cutoff)]] <- gr[which(gr$PTAprob <= cutoff)]
       grl_removed[[as.character(cutoff)]] <- gr[which(gr$PTAprob > cutoff)]
     }
@@ -123,32 +129,78 @@ if ( length(grep("indels.ptato",ptato_vcf_fname)) > 0 ) {
     return(mut_mat_sample)
   }
 
-  # Cosine-similarity cutoff. Phase B1: in tryCatch - with few variants the clustering can fail (too few profiles
-  # for cutree(k = 4), or an empty cluster 3); then this half is NA instead of stopping the task.
-  PTAprob_cutoff_cluster <- tryCatch({
-    mut_mat_cosim <- calc_cosim_mutmat(gr = ptato_gr)
-
+  # The cosine-similarity cutoff from the PASS profiles at each cutoff of the grid (the v1 method, unchanged)
+  cluster_cutoff <- function(mut_mat) {
     # Calculate the cosine similarities between all the mutation profiles (of the mutations < than that specific cutoff) at each different cutoff
-    cos_sim_matrix <- cos_sim_matrix(mut_mat_cosim[["PASS"]], mut_mat_cosim[["PASS"]])
-
+    cos_sim_matrix <- cos_sim_matrix(mut_mat, mut_mat)
     # The first profiles are excluded, because they contain too few variants
     cos_sim_matrix_sub <- cos_sim_matrix[8:nrow(cos_sim_matrix),8:ncol(cos_sim_matrix)]
     na_rows <- which(rowSums(cos_sim_matrix_sub,na.rm = T) == 0)
     if ( length(na_rows) > 0) {
      cos_sim_matrix_sub <- cos_sim_matrix_sub[-na_rows,-na_rows]
     }
-
     # Cluster the mutation profiles of each different cutoff (code from MutationalPatterns)
     hc.sample <- hclust(dist(cos_sim_matrix_sub), method = "complete")
-
     # Divide the cosine similarity matrix in four clusters (1 = true pos (low number, low PTAprobs), 2 = mostly true pos, 3 = mix of true+false pos, 4 = false pos, high PTAprobs)
     sub_grp <- cutree(hc.sample, k = 4)
     # The mean value of the third cluster (containing a mix of true and false positives) is taken as the Cosine Similarity cutoff
     mean(as.numeric(names(sub_grp[sub_grp == 3])))
+  }
+
+  # Phase B4: fast PASS profiles. Each variant's 96-type (context + substitution) is determined once; a profile at a
+  # cutoff is then a count of the types of the variants with PTAprob <= cutoff - the same as mut_matrix() on those
+  # variants (checked below on all variants; if not equal, the v1 route is used).
+  grid <- seq(0.1, 0.8, 0.025)
+  fast_types <- tryCatch({
+    tc <- type_context(ptato_gr, ref_genome)
+    types96 <- paste0(substr(tc$context, 1, 1), "[", tc$types, "]", substr(tc$context, 3, 3))
+    full <- mut_matrix(vcf_list = GRangesList(all = ptato_gr), ref_genome = ref_genome)
+    # variants without a valid 96-type (e.g. an N in the reference context) get NA and are not counted, as mut_matrix()
+    # leaves them out too (tabulate() ignores NA)
+    counts <- tabulate(match(types96, rownames(full)), nbins = nrow(full))
+    if (!identical(as.numeric(counts), as.numeric(full[, 1]))) {
+      stop("fast 96-type counts differ from mut_matrix()")
+    }
+    list(index = match(types96, rownames(full)), names = rownames(full))
   }, error = function(e) {
-    message("ptatoCutoff.R: no cosine-similarity cutoff for this cell (", conditionMessage(e), ")")
-    NA
+    message("ptatoCutoff.R: fast profiles not used (", conditionMessage(e), "); v1 route")
+    NULL
   })
+  profiles_at <- function(prob) {
+    if (is.null(fast_types)) {
+      gr <- ptato_gr
+      gr$PTAprob <- prob
+      return(calc_cosim_mutmat(gr = gr, cutoffs = grid)[["PASS"]])
+    }
+    m <- vapply(grid, function(cut) tabulate(fast_types$index[which(prob <= cut)], nbins = length(fast_types$names)),
+                numeric(length(fast_types$names)))
+    dimnames(m) <- list(fast_types$names, as.character(grid))
+    m
+  }
+
+  # Cosine-similarity cutoff. Phase B1: in tryCatch - with few variants the clustering can fail (too few profiles
+  # for cutree(k = 4), or an empty cluster 3); then this half is NA instead of stopping the task.
+  # Phase B4: the median over n_replicates computations on PTAprob + noise (seed fixed): a single computation could
+  # land anywhere in a range (e.g. 0.3625 - 0.3875 for one cell under noise of sd 0.005), moving hundreds of calls.
+  set.seed(20261102)
+  base_prob <- ptato_gr$PTAprob
+  replicate_cutoffs <- vapply(seq_len(max(1L, n_replicates)), function(r) {
+    prob <- base_prob
+    if (noise_sd > 0) {
+      ok <- !is.na(prob)
+      prob[ok] <- pmin(1, pmax(0, prob[ok] + rnorm(sum(ok), 0, noise_sd)))
+    }
+    tryCatch(cluster_cutoff(profiles_at(prob)), error = function(e) NA_real_)
+  }, numeric(1))
+  replicate_cutoffs[is.nan(replicate_cutoffs)] <- NA
+  PTAprob_cutoff_cluster <- if (all(is.na(replicate_cutoffs))) NA else median(replicate_cutoffs, na.rm = TRUE)
+  message(sprintf("ptatoCutoff.R: cosine cutoff = median of %d computations (noise sd %g): %s; range %s - %s",
+                  length(replicate_cutoffs), noise_sd, format(PTAprob_cutoff_cluster),
+                  format(suppressWarnings(min(replicate_cutoffs, na.rm = TRUE))),
+                  format(suppressWarnings(max(replicate_cutoffs, na.rm = TRUE)))))
+  if (all(is.na(replicate_cutoffs))) {
+    message("ptatoCutoff.R: no cosine-similarity cutoff for this cell")
+  }
   if (is.nan(PTAprob_cutoff_cluster)) PTAprob_cutoff_cluster <- NA
 
   # Calculate the final PTAprob cutoff.

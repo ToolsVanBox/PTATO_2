@@ -13,8 +13,9 @@ process ptatoCutoff {
 
   script:
     def args = task.ext.args ?: ''
+    def args2 = task.ext.args2 ?: ''
     """
-    ptatoCutoff.R ${ptato_vcf} ${walker_vcf} ${params.ref_genome} ${args} ${sample_id}.ptatotable.txt > ${sample_id}.ptaprobcutoff.txt
+    ptatoCutoff.R ${ptato_vcf} ${walker_vcf} ${params.ref_genome} ${args} ${sample_id}.ptatotable.txt ${args2} > ${sample_id}.ptaprobcutoff.txt
     """
   stub:
     """
