@@ -1,0 +1,128 @@
+# Changelog - PTATO 2.0.0
+
+Changes compared with PTATO v2 (branch `main`, 2026-09-23). Newest first. Every entry says whether it changes
+**results** (the calls PTATO reports), why, how it was checked, and the commit. Before/after comparisons on real data
+use batch 02 (10 cells + 1 normal) unless stated otherwise; reported numbers are aggregate (no sample names).
+Design notes and the full reasoning behind the decisions: `PTATO_2.0.0_PLAN.md` (outside the repository).
+
+How to keep this file: add an entry with every change that is merged; say "Results: unchanged" when that is so.
+
+## [Unreleased] - 2.0.0-dev
+
+### Phase B4 - robust cutoff (branch `phase-B4`)
+- **Cosine cutoff: median of 25 computations per cell** (`90993ad`). **Results: changed** (cells whose single
+  cosine computation was unstable).
+  - What: `ptatoCutoff.R` computes the cosine-similarity half of each cell's cutoff 25 times, each time on the
+    cell's PTAprob plus normal noise (sd 0.005, fixed seed - reproducible), and takes the median. Per computation the
+    v1 method is unchanged (mutation profiles at cutoffs 0.1-0.8 by 0.025, cosine clustering, mean of cluster 3).
+    The Walker half and the final rule (mean of both halves if the Walker precision is >= 0.5, otherwise the cosine
+    half alone) are unchanged. Still one cutoff per cell; nothing is pooled over the batch.
+  - Why: in batch 02 one cell (Cell_03, passes QC) had an unstable cutoff: under noise of sd 0.005, far below any
+    real score change, a single computation gave 0.3625 (3 of 20; the value PTATO reported), 0.375 (4/20) or 0.3875
+    (13/20). Its scores are dense there (~430 calls per 0.0125), so a small input change (B3) moved the cutoff to
+    0.4 and added 1,423 borderline calls (Walker-flagged 9.4% vs 5.6% for the cell's other calls).
+  - Speed: each variant's 96 mutation type is determined once; profiles are counted per cutoff. A self-check
+    against MutationalPatterns' `mut_matrix()` falls back to the v1 route if the counts differ. 25 computations take
+    about as long as one v1 computation.
+  - Checked: synthetic cells (local R): with 1 computation and no noise the cutoff equals the v1 value exactly; the
+    real process command run locally. Real-data before/after: pending.
+  - Settings: `thresholds.ini [PTATO] cutoff_replicates = 25`, `cutoff_noise_sd = 0.005`; **1 and 0 = v1 behaviour**.
+
+### GCP
+- **Disk sized from the input files** (`b96f36f`). Results: unchanged.
+  - On Google Batch every input is copied to the task VM. SMuRF and Walker read every BAM of the batch; SMuRF had a
+    fixed 100 GB (from PTATO v2) and the first GCP run failed with exit 1 and no `.command.err` (a full disk also
+    prevents writing it). Now `params.input_disk`: input size + 10% + a margin, for SMuRF (+50 GB), Walker and the
+    ResolveOME pile-up (+30 GB), CNV read counting and the PreQC Picard steps (+20 GB), still raised by the
+    disk-retry rule. No effect on the HPC (BAMs read in place). Checked: stub run with a disk trace.
+
+### Tools (no effect on pipeline results)
+- `tools/compare_ptaprob.py`, `tools/cutoff_stability.R` (`37fdb34`): why a cell's cutoff moves (which half, how much
+  the scores changed, stability under noise). `tools/gained_lost.py` (`7879c31`): PASS calls gained / lost between two
+  runs with the Walker flag share. `tools/compare_runs.py` (`f3bf032`, `c4f06fc`): two runs per cell.
+  `tools/multiallelic_step0.py` (`bf75ca5`): multi-allelic records per rescue class. All print counts only.
+
+### Phase B3 - structure (branch `phase-B3`)
+- **Annotated donor VCF** `ptato/<run>.ptato.donor.vcf.gz` (`e3d3e18`). Results: unchanged (new output). Every
+  variant PTATO scored in any cell; per cell `GT`, `PTA` (PTAprob used), `PTP` (1 = PASS / 0 = FAIL), `WS` (Walker
+  score), `WC` (1 = Walker contradicts); INFO `TYPE`, `NCALLED`, `NPASS`; each cell's cutoff in `##PTATO_cutoff`.
+  (`PTA`/`PTP`, not the VCF-reserved `PP`/`PS`.)
+- **Summary table** `ptato/<run>.ptato_summary.tsv` (`ed0e261`). Results: unchanged (new output). Per cell: SMuRF
+  SNV/indel calls, cutoff with its Walker and cosine halves, cutoff used, PASS SNVs (of which Walker-flagged), PASS
+  indels. Checked on real data: totals equal those of `compare_runs.py`.
+- **Germline path on biallelic SNVs only** (`62f9a63`). **Results: changed.** `bcftools view -m2 -M2 -v snps` before
+  SnpSift, so SHAPEIT, the allelic-balance tables and Walker get biallelic SNVs only (SnpSift's het/VAF test read the
+  first ALT allele only; Walker compared multi-allelic anchors with their first ALT only). Real data (with B1): PASS
+  indels identical in every cell; PASS SNVs +8.7% (+1.3% without Cell_03, see B4). Switch:
+  `params.germline_biallelic_snvs` (**false = v1 behaviour**).
+- **IDs from the data** (`7f6e45d`). Results: unchanged. Per-cell SMuRF files checked against the samplesheet's cells
+  (was a regex on the file name); SHAPEIT's chromosome carried in the channel (was parsed from the file name).
+
+### Phase B2 - multi-allelic sites
+- **Step 0 measurement only; rule R1 parked** (`bf75ca5`). Results: unchanged. Batch 02 (PASS, QUAL >= 100): 333,947
+  multi-allelic vs 5,019,088 biallelic records; 92% germline-involved (never rescued); at most ~7,000 cell-variant
+  pairs could be added (~+7% before PTATO); 13,806 sites with >= 2 alleles carried in cells (artefact hotspots).
+  Decided 2026-10-27: not built now; if ever, only sites with exactly one carried allele. SMuRF's
+  `multiallelic_rescue` stays off.
+
+### Phase B1 - R correctness fixes (`a9ccae0`)
+- **Results: unchanged on batch 02** (cutoffs and PASS identical in all 10 cells; old vs new scripts on the same files).
+  - `excludeIndels.R`: indel types looked up per variant; `merge(sort = FALSE)` moved indels without a context row to
+    the end, so PTAprob = 1 for C/T insertions of 5+ bases could land on another indel.
+  - `ptatoCutoff.R` (2x), `ptatoFilter.R`, `ptatoCluster.R`: only a missing PTAprob falls back to model 2/3; v1 also
+    replaced a real score of 0.
+  - `ptatoFilter.R`: v1's line meant to remove Walker-contradicted calls was never assigned (no effect). Now flag
+    only (decided): INFO `WalkerContradicted` on PASS calls with WS < 1 (5.9% of PASS SNVs in batch 02).
+  - `ptatoCutoff.R`: cosine clustering in `tryCatch` (cells with few variants); then the Walker cutoff alone if
+    usable, else NA (0.5 in `ptatoFilter.R`). The Walker precision threshold compared as a number (v1: as text).
+
+### ResolveOME artefact pre-filter (branch `resolveome`)
+- **New optional stage** (`9e81fdd`, `44bcad9`, `4a39a19`). Results: unchanged unless `params.run.ResolveomeFilter =
+  true` (default false). Port of BCN_Nadeu_CustomPTAFiltering: per BAM two `samtools mpileup` calls and the original
+  conversion script (unchanged), the filter rules in base R, `bcftools isec -C -w1`; the filtered VCF replaces the
+  input. Germline sites are filtered too (decided). `[ResolveOME]` in thresholds.ini: median VAF 0.15 (original 0.16;
+  `median_vaf_inclusive`), `sd_bpstart_min` 20 = kit v2 (10 = v1), min 2 ALT reads per strand, quality 30.
+  REDIportal table under `resource_dir/resources/hg38/RNAediting/`. Fix vs the original: sites on contigs other than
+  1-22/X/Y (decoys) are removed (the original wrote them as 'NA').
+  Checked: the original filter script on the port's own pile-up tables (11 samples): 1,420,533 removed sites in both;
+  the only differences are the 79 'NA' rows of the original = the same 79 decoy sites in the port.
+
+### SMuRF v4, gnomAD, thresholds (branch `smurf-v4`)
+- **Cell het GQ 20** (was 99) (`5e2a2cd`). **Results: changed.** From the GQ comparison (batch 02): +23% PASS SNVs
+  with a lower Walker-contradicted share (0.29 vs 0.35); 96% of true cell hets kept (germline-het truth set) vs 60%.
+  Equal to ASAP's `GT_LowGQ`. **More conservative option: 40** (same quality within the 95% intervals, ~7% fewer
+  calls) - documented in thresholds.ini.
+- **SMuRF v4 and gnomAD** (`f573f84`). **Results: changed** (new thresholds; SMuRF itself equals v3 at v3 settings).
+  - SMuRF v4.0.0 (pysam; SMuRF repository, tag `v4.0.0`): checked equal to the production image on a real batch at
+    the v3 settings (full VCF 7,149,401 records, PASS VCF 99,121 records and all 10 per-cell VCFs identical).
+    Settings from `thresholds.ini [SMuRF]` (`-c`), blacklist via `--blacklist` (fetal + MSC merged into one file,
+    15,724,566 positions, none lost), per-cell VCFs by SMuRF (`--split_samples`, exact names).
+  - New thresholds: site QUAL `110 - 10 x log10(N samples)` (`qual_ref`), at least 2 variant reads per carrier cell
+    (`min_alt_reads`), KnownVariant from gnomAD (`known_variant_info = GNOMAD_COMMON`), multi-allelic rescue off.
+  - gnomAD common-allele annotation (ASAP's module and resource) on the VCF that goes into SMuRF; switch
+    `params.gnomad_annotation` (**false = no gnomAD filter**).
+- **Publish switches from run.config** (`ff82108`). Results: unchanged. `publish_intermediate` / `publish_germline` set
+  in run.config were ignored (evaluated before run.config was read): intermediate files were never published that
+  way (germline data never published unasked). Command-line booleans (`--x false`) were read as true; fixed for all
+  switches.
+
+### Phase A - foundation (on `dev/ptato-2.0`, `1cf1219` ... `08fe3bc`)
+- Results: unchanged compared with PTATO v2 (except the fixes marked "fix").
+- Configuration in the ASAP style (root `nextflow.config`, `containers.config`, retry ladder, run template, test
+  profile); one `thresholds.ini`; R scripts versioned in `bin/`; outputs in the agreed structure with the batch name
+  in every file name; stub blocks and a synthetic stub test; start-up samplesheet check; ASAP's tabix and GATK
+  4.7.0.0 images; the v1 indel PTATO filter restored (filtered indel VCFs for stage 3).
+- Fixes: channel wiring at the end of ShortVariants (`f259849`); SnpSift SIGPIPE (exit 141, `5b4e5cd`); publish paths
+  and thresholds taken from run.config (`0ecf84d`, regression check `d58c93b`); cells without somatic variants in
+  the indel and PTATO R steps (`08fe3bc`).
+
+## Switches that restore earlier behaviour (for before/after comparisons)
+| Change | Setting | Earlier behaviour |
+|---|---|---|
+| B4 robust cutoff | `thresholds.ini [PTATO] cutoff_replicates`, `cutoff_noise_sd` | `1`, `0` |
+| B3 biallelic germline | `params.germline_biallelic_snvs` | `false` |
+| Cell het GQ | `thresholds.ini [SMuRF] sample_gq_heterozygous` | `99` |
+| Site QUAL | remove `qual_ref` from `[SMuRF]` | fixed `qual = 100` |
+| Minimum variant reads | `[SMuRF] min_alt_reads` | `0` |
+| gnomAD filter | `params.gnomad_annotation` / remove `known_variant_info` | `false` / no gnomAD filter |
+| ResolveOME pre-filter | `params.run.ResolveomeFilter` | `false` (default) |
