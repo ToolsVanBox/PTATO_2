@@ -29,6 +29,10 @@ How to keep this file: add an entry with every change that is merged; say "Resul
   - Settings: `thresholds.ini [PTATO] cutoff_replicates = 25`, `cutoff_noise_sd = 0.005`; **1 and 0 = v1 behaviour**.
 
 ### GCP
+- **Images without ENTRYPOINT** (smurf:4.0.1). Results: unchanged. With Docker (Google Batch), an image's
+  ENTRYPOINT gets Nextflow's task command appended, so SMuRF received `/bin/bash ...` as its arguments and stopped
+  with exit 2. SMuRF v4.0.1 = v4.0.0 code without ENTRYPOINT; `walker:2.2.0` in the Artifact Registry rebuilt
+  without ENTRYPOINT (same tag; Docker Hub and the HPC unchanged - Singularity ignores entrypoints).
 - **Disk sized from the input files** (`b96f36f`). Results: unchanged.
   - On Google Batch every input is copied to the task VM. SMuRF and Walker read every BAM of the batch; SMuRF had a
     fixed 100 GB (from PTATO v2) and the first GCP run failed with exit 1 and no `.command.err` (a full disk also
