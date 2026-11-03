@@ -1,0 +1,53 @@
+# Shared helpers for the R tests in tests/R (sourced by each test_*.R). Synthetic data only; genome positions are
+# taken from the public hg38 reference (BSgenome.Hsapiens.UCSC.hg38).
+suppressMessages(library(VariantAnnotation))
+bin_dir <- normalizePath(file.path(here, "..", "..", "bin"))
+work_dir <- tempfile("ptato_rtest"); dir.create(work_dir); setwd(work_dir)
+
+# Writes a one-sample VCF (bgzipped + tabix index, as the pipeline passes them) and returns the .vcf.gz path.
+# fmt: FORMAT keys (e.g. "GT:PTAprob"); values: one FORMAT string per record; header: extra ## lines.
+write_vcf <- function(name, chrom, pos, ref, alt, fmt, values, header = character(), sample = "CELL_1") {
+  chroms <- unique(chrom)
+  # real VCFs (GATK/SMuRF) always carry contig lines, also without records
+  lines <- c("##fileformat=VCFv4.2",
+             paste0("##contig=<ID=", if (length(chroms)) chroms else "chr1", ">"),
+             '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+             header,
+             paste(c("#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", sample), collapse = "\t"))
+  if (length(pos) > 0) {
+    o <- order(match(chrom, chroms), pos)
+    lines <- c(lines, paste(chrom, pos, ".", ref, alt, "100", "PASS", ".", fmt, values, sep = "\t")[o])
+  }
+  txt <- file.path(work_dir, name)
+  writeLines(lines, txt)
+  gz <- Rsamtools::bgzip(txt, paste0(txt, ".gz"), overwrite = TRUE)
+  Rsamtools::indexTabix(gz, format = "vcf")
+  unlink(txt)
+  gz
+}
+ptaprob_header <- '##FORMAT=<ID=PTAprob,Number=3,Type=Float,Description="PTA probability values">'
+ws_header <- '##FORMAT=<ID=WS,Number=1,Type=Integer,Description="Walker score">'
+
+# Runs bin/<script> with Rscript; returns stdout lines, stderr lines and the exit status.
+run_script <- function(script, args) {
+  err <- tempfile(tmpdir = work_dir)
+  out <- suppressWarnings(system2("Rscript", c(file.path(bin_dir, script), args), stdout = TRUE, stderr = err))
+  status <- attr(out, "status")
+  list(out = out, err = if (file.exists(err)) readLines(err) else character(),
+       status = if (is.null(status)) 0L else status)
+}
+check_ok <- function(res, what) {
+  if (res$status != 0) {
+    cat(res$err, sep = "\n")
+    stop(what, " exited with status ", res$status)
+  }
+}
+
+# CHROM:POS:REF:ALT of each record of a VCF file
+vcf_keys <- function(path) {
+  v <- readVcf(path)
+  if (nrow(v) == 0) return(character())
+  rr <- rowRanges(v)
+  paste(as.character(seqnames(rr)), start(rr), as.character(rr$REF),
+        vapply(rr$ALT, function(x) as.character(x)[1], ""), sep = ":")
+}

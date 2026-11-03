@@ -37,7 +37,17 @@ if (!nrow(test.data) & !length(myvcf)){
     gr <- granges(myvcf)
     gr.df <- as.data.frame(gr)
     colnames(gr.df)[c(1,3)] <- c("CHROM","END")
+    # Back in VCF order after the merge (phase C): merge() moves VCF variants without a feature row (e.g. multi-
+    # allelic ones, dropped by get_context.R) to the end, and v1 then gave every later variant its neighbour's
+    # PTAprob. Unchanged when every variant has a feature row.
+    gr.df$vcf_row <- seq_len(nrow(gr.df))
     gr.df.merged <- merge(gr.df, test.data, by = c("CHROM", "END"), all.x = TRUE, sort = FALSE)
+    if (nrow(gr.df.merged) != nrow(gr.df)) {
+        stop("test_randomforest.R: ", nrow(gr.df.merged) - nrow(gr.df), " extra rows after matching the feature table")
+    }
+    gr.df.merged <- gr.df.merged[order(gr.df.merged$vcf_row), ]
+    n_unscored <- sum(is.na(gr.df.merged$PTAprob) & is.na(gr.df.merged$PTAprob2) & is.na(gr.df.merged$PTAprob3))
+    if (n_unscored > 0) message("test_randomforest.R: ", n_unscored, " variant(s) without a feature row (no PTAprob)")
 
     # gr$PTAprob <- gr.df.merged$PTAprob
     # gr$PTAprob <- paste(gr.df.merged$PTAprob,gr.df.merged$PTAprob2,gr.df.merged$PTAprob3,sep=",")
