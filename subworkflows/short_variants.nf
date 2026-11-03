@@ -142,9 +142,14 @@ workflow ShortVariants {
         
 
         // abtables 
-        def chr_maps = channel.value( files("${params.shapeit.maps}/*gmap.gz") )
-        def chr_ref = channel.value( files("${params.shapeit.reference}/*") )
-        chroms_file = file(params.shapeit.chroms)
+        def chr_maps_files = files("${params.shapeit.maps}/*gmap.gz")
+        def chr_ref_files = files("${params.shapeit.reference}/*")
+        if ( !chr_maps_files || !chr_ref_files ) {
+            error "SHAPEIT resources not found: ${params.shapeit.maps}/*gmap.gz (${chr_maps_files.size()} files), ${params.shapeit.reference}/* (${chr_ref_files.size()} files)"
+        }
+        def chr_maps = channel.value( chr_maps_files )
+        def chr_ref = channel.value( chr_ref_files )
+        chroms_file = file(params.shapeit.chroms, checkIfExists: true)
         chroms = chroms_file.readLines()
         input_germline_vcfs_chroms = ch_germline_vcf.combine( chroms )
         shapeit( input_germline_vcfs_chroms, chr_ref, chr_maps )
@@ -191,6 +196,8 @@ workflow ShortVariants {
 
 
         // features 
+        // feature BED files checked at start-up
+        ( params.features.closest + params.features.intersect ).each{ feature -> file( feature[1], checkIfExists: true ) }
         closest_features = channel.from( params.features.closest )
         closest_input_files = sort.out.combine( closest_features )
         closest( closest_input_files )
@@ -214,7 +221,8 @@ workflow ShortVariants {
         SplitVcfs( ch_somatic_vcf )
 
         // indels 
-        excludeindellist = channel.value( files("${params.resource_dir}/resources/hg38/indels/excludeindellist/PTA_Indel_ExcludeIndellist_normNoGTrenamed.vcf.gz"))
+        // checked at start-up (on GCP a missing file only failed later, as a Docker mount error with exit 126)
+        excludeindellist = channel.value( file( params.indels.excludeindellist, checkIfExists: true ) )
         somatic_indel_vcfs = SplitVcfs.out
             .map{
                 donor_id, sample_id, _snv_vcf, _snv_tbi, indel_vcf, indel_tbi ->
@@ -238,7 +246,7 @@ workflow ShortVariants {
             }
         createSnvRfTable( mergeABtable.out.combine( groupbyAll.out, by: [0,1] ) )
         input_test_snv_rf = somatic_snv_vcfs.combine( createSnvRfTable.out, by: [0,1] )
-        def rf_rds = file( "${params.resource_dir}/resources/hg38/snvs/randomforest/randomforest_v1.0.0.rds", checkIfExists: true )
+        def rf_rds = file( params.snvs.randomforest, checkIfExists: true )
         test_snv_rf( input_test_snv_rf, rf_rds )
         test_snv_rf_bgziptabix( toNfcore( test_snv_rf.out ) )
         ch_snv_ptato_vcf = fromNfcore( test_snv_rf_bgziptabix.out.gz_tbi )

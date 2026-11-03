@@ -29,6 +29,10 @@ How to keep this file: add an entry with every change that is merged; say "Resul
   - Settings: `thresholds.ini [PTATO] cutoff_replicates = 25`, `cutoff_noise_sd = 0.005`; **1 and 0 = v1 behaviour**.
 
 ### GCP
+- **All resource files checked at start-up** (indel exclude list and random-forest model moved from hard-coded
+  paths in `short_variants.nf` to `resources.config`: `params.indels.excludeindellist`, `params.snvs.randomforest`;
+  feature BED files, SHAPEIT maps / references / chromosome list checked too). Results: unchanged. On GCP a missing
+  exclude list only failed when its task started, as a Docker mount error (exit 126, 'permission denied').
 - **Images without ENTRYPOINT** (smurf:4.0.1). Results: unchanged. With Docker (Google Batch), an image's
   ENTRYPOINT gets Nextflow's task command appended, so SMuRF received `/bin/bash ...` as its arguments and stopped
   with exit 2. SMuRF v4.0.1 = v4.0.0 code without ENTRYPOINT; `walker:2.2.0` in the Artifact Registry rebuilt
