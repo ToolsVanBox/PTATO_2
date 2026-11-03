@@ -9,6 +9,12 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### Phase C - speed (branch `phase-C`)
+- **Walker per cell with only that cell's BAM.** Results: expected unchanged (to confirm on the HPC: Walker VCFs
+  identical to the run before). Walker reads only the BAM whose read-group sample is the cell - it opened every BAM
+  of the batch for every variant and skipped the others - so each Walker task now gets one BAM instead of all. Faster
+  (no other BAMs opened per variant) and, on GCP, ~1/11 of the input copied to each task VM.
+
 ### Phase B4 - robust cutoff (branch `phase-B4`)
 - **Cosine cutoff: median of 25 computations per cell** (`90993ad`). **Results: changed** (cells whose single
   cosine computation was unstable).

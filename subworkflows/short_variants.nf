@@ -172,15 +172,22 @@ workflow ShortVariants {
         mergeABtable(createABtable.out.groupTuple( by: [0,1] ))
         
         
-        // walker
-        ch_grouped_bams2 = bams
-            .map { meta, bam, bai ->
-                tuple(meta.run_id, meta.id, bam, bai )
-            }
-            .groupTuple(by: 0)
+        // walker - per cell with only that cell's BAM (phase C). Walker reads only the BAM whose read-group sample is the
+        // cell (it opened every BAM per variant and skipped the others), so the output is the same; on GCP each task no
+        // longer copies every BAM of the batch to its VM.
+        ch_cell_bams = bams
+            .map { meta, bam, bai -> [ meta.run_id, meta.id, bam, bai ] }
         input_walker = ch_germline_vcf
-            .join( ch_grouped_bams2, by: [0] )
-            .combine( ch_somatic_vcf, by: [0] )
+            .combine( ch_somatic_vcf, by: 0 )
+            .map { donor_id, germline_sample_id, germline_vcf, germline_tbi, sample_id, somatic_vcf, somatic_tbi ->
+                def prefix = "${germline_sample_id}_".toString()
+                def cell = sample_id.startsWith(prefix) ? sample_id.substring(prefix.size()) : sample_id
+                [ donor_id, cell, germline_sample_id, germline_vcf, germline_tbi, sample_id, somatic_vcf, somatic_tbi ]
+            }
+            .combine( ch_cell_bams, by: [0,1] )
+            .map { donor_id, cell, germline_sample_id, germline_vcf, germline_tbi, sample_id, somatic_vcf, somatic_tbi, bam, bai ->
+                [ donor_id, germline_sample_id, germline_vcf, germline_tbi, [ cell ], [ bam ], [ bai ], sample_id, somatic_vcf, somatic_tbi ]
+            }
         walker(input_walker)
         walker_bgziptabix( toNfcore( walker.out
             .map{ donor_id, sample_id, walker_vcf, _walker_bed, _walker_txt ->
