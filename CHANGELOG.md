@@ -14,6 +14,20 @@ How to keep this file: add an entry with every change that is merged; say "Resul
   identical to the run before). Walker reads only the BAM whose read-group sample is the cell - it opened every BAM
   of the batch for every variant and skipped the others - so each Walker task now gets one BAM instead of all. Faster
   (no other BAMs opened per variant) and, on GCP, ~1/11 of the input copied to each task VM.
+- **RF scores stay with their own variant** (`test_randomforest.R`). Results: unchanged unless a cell's SNV VCF has
+  variants without a feature row; then changed for those cells (corrected). The scores were matched to the features
+  with `merge()`, which moves VCF variants without a feature row (multi-allelic, or a contig missing from the
+  reference: `get_context.R` drops them) to the end, and were then written back by row position - so every variant
+  after such a variant got its neighbour's PTAprob (v1 bug, same kind as the B1 indel-type fix). Now put back in VCF
+  order; such variants get no PTAprob (as intended) and are counted in the task log ("variant(s) without a feature
+  row"). Shown by `tests/R/test_randomforest.R` (fails on the old script). Real-data check: `compare_ptaprob.py`
+  before/after - `changed` = 0 for every cell means it never happened in that data.
+
+### Tests
+- **Local R test suite** `tests/run_R_tests.sh` (synthetic data; hg38 positions from BSgenome): ptatoCutoff
+  (both halves, B1/B4 rules, fixed seed, N context, no / few variants, indel file), ptatoFilter (cutoff, model 2/3
+  fallback, Walker flag, NA cutoff), excludeIndels + ptatoIndelFilter, get_context (strand, context, chr names),
+  test_randomforest, plus the existing indel-type and ResolveOME tests. About 2 minutes; runs in the R image too.
 
 ### Phase B4 - robust cutoff (branch `phase-B4`)
 - **Cosine cutoff: median of 25 computations per cell** (`90993ad`). **Results: changed** (cells whose single
