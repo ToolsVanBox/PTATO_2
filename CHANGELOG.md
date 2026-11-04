@@ -78,6 +78,8 @@ How to keep this file: add an entry with every change that is merged; say "Resul
     disk-retry rule. No effect on the HPC (BAMs read in place). Checked: stub run with a disk trace.
 
 ### Tools (no effect on pipeline results)
+- `tools/score_diagnostics.py`: why two runs of a batch differ in PASS counts - score change vs cutoff change
+  (PASS at the other run's cutoff), SNVs without any score, indel exclusions, context lines. Counts only.
 - `tools/compare_ptaprob.py`, `tools/cutoff_stability.R` (`37fdb34`): why a cell's cutoff moves (which half, how much
   the scores changed, stability under noise). `tools/gained_lost.py` (`7879c31`): PASS calls gained / lost between two
   runs with the Walker flag share. `tools/compare_runs.py` (`f3bf032`, `c4f06fc`): two runs per cell.
