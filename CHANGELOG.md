@@ -9,6 +9,16 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### Callable genome moves to ASAP (decided 2026-11-04)
+- **CallableLoci removed from PTATO.** Results: unchanged (PTATO 2.0.0 never ran CallableLoci). Removed: the
+  `[CallableLoci]` section of `thresholds.ini`, `bin/AutosomalCallableLoci.R`, the GATK 3 CallableLoci arguments in
+  `modules.config` and the unused `plotCallableLoci()` in `bin/functions/PTATOplus.R`. Why: ASAP already writes a gVCF
+  per sample, which holds HaplotypeCaller's depth (the depth SMuRF checks) for every base; ASAP will derive the
+  callable fraction per cell from it (`bcftools query`), so PTATO need not read the BAMs again (v1: GATK 3, up to 8 h
+  per cell). The mosdepth version (branch `phase-D-callable`) is not merged. PTATO only reads ASAP's per-cell callable
+  fraction for the burden (summary / post-QC report; to be agreed, see `20261104_TRANSFER2ASAP.md` in the work folder).
+  `bin/PostPTATO_QC_report.R` (v1 copy, not yet ported) still reads v1's callable files; its port takes ASAP's table.
+
 ### Phase C - speed (branch `phase-C`)
 - **Walker per cell with only that cell's BAM.** Results: expected unchanged (to confirm on the HPC: Walker VCFs
   identical to the run before). Walker reads only the BAM whose read-group sample is the cell - it opened every BAM

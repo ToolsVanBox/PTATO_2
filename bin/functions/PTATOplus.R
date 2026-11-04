@@ -237,46 +237,6 @@ plot_PTAprobs_filter <- function(GRL, mode = "absolute", Labels = ""){
   return(plot)
 }
 
-# Plot the amount of CallableLoci basepairs for each sample in Samples
-plotCallableLoci <- function(CallableLoci_Stats_Dir, Samples, plot = TRUE){
-  stats_files <- list.files(CallableLoci_Stats_Dir, pattern = ".txt$", full.names = T)
-  inputs <- list()
-  stats <- data.frame()
-  for(sample in Samples){
-    inputs[[sample]] <- stats_files[grep(sample, stats_files)]
-  }
-  
-  for(sample in names(inputs)){
-    if(length(inputs[[sample]]) > 0){
-      stats_sample <- read.delim(inputs[[sample]])
-      stats_sample$Sample <- sample
-      stats <- rbind(stats, stats_sample)
-    } else {
-      print(paste("! No CallableLoci.stats file found for sample: ",sample, sep = ""))
-    }
-
-  }
-  stats <- stats[stats$State != "REF_N",]
-  stats$State <- factor(stats$State, levels = c("EXCESSIVE_COVERAGE","LOW_COVERAGE","NO_COVERAGE","POOR_MAPPING_QUALITY", "CALLABLE"))
-  colors <- c("EXCESSIVE_COVERAGE" = "#A65628","LOW_COVERAGE" = "#FF7F00","NO_COVERAGE" = "#E41A1C","POOR_MAPPING_QUALITY" = "#FFFF33", "CALLABLE" = "#377EB8")
-  stats$Label <- paste(round(stats$Freq*100,1),  "%", sep ="")
-  stats$Label[stats$Freq < 0.1] <- ""
-  
-  if(plot == TRUE){
-    stats_plot <- ggplot(stats, aes(x = Sample, y = Freq, fill = State)) + geom_bar(stat = "identity") +
-      geom_text(data = stats, aes(label = Label, y=Freq),
-                position = position_stack(vjust = 0.5), size = 2.5) +
-      scale_fill_manual(values = colors) + 
-      theme_classic(base_size = 8) +
-      scale_y_continuous(expand = c(0, 0)) +
-      theme(axis.text.x = element_text(angle = 60,  hjust=1))
-    return(stats_plot)
-  } else {
-    return(stats)
-  }
- 
-}
-
 # Plot the precision-recall curves based on the LiRA 
 # It will search for the ".ptatotable.txt" file within the inputdir, so best to make the inputdir a bit specific (eg "inputdir = [PROJECT_DIR]/[individual]/PTATO/snvs/" )
 plot_precision_recall <- function(inputdir, sample, PTAprobsCutoff = 0){
