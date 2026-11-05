@@ -78,6 +78,7 @@ How to keep this file: add an entry with every change that is merged; say "Resul
     disk-retry rule. No effect on the HPC (BAMs read in place). Checked: stub run with a disk trace.
 
 ### Tools (no effect on pipeline results)
+- `tools/rf_fix_check.py`: old vs new `test_randomforest.R` output on the same inputs (scores changed, PASS changed).
 - `tools/score_diagnostics.py`: why two runs of a batch differ in PASS counts - score change vs cutoff change
   (PASS at the other run's cutoff), SNVs without any score, indel exclusions, context lines. Counts only.
 - `tools/compare_ptaprob.py`, `tools/cutoff_stability.R` (`37fdb34`): why a cell's cutoff moves (which half, how much
