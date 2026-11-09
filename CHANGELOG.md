@@ -22,9 +22,15 @@ How to keep this file: add an entry with every change that is merged; say "Resul
   (`*.ptatotable.txt`). `bin/PostPTATO_QC_report.R` (v1 copy, not yet ported) still reads v1's callable files; its
   port leaves out the callable bar plot and the `CallableLoci` / `SNV_burden` columns.
 
+### Known issue: run-to-run differences (found 2026-11-09)
+- Two runs of the same data with the same code (phase C, batch 02) differ: ~20% of SNV scores slightly, 6 of 10
+  cutoffs (<= 0.025), PASS SNVs -2.3%. Calls, indels and Walker identical. Cause by elimination: SHAPEIT
+  (`--thread ${task.cpus}`, all samples phased together; the result depends on the thread count). Same in v1.
+  Proposed: fixed seed and thread count (not yet changed).
+
 ### Phase C - speed (branch `phase-C`)
-- **Walker per cell with only that cell's BAM.** Results: expected unchanged (to confirm on the HPC: Walker VCFs
-  identical to the run before). Walker reads only the BAM whose read-group sample is the cell - it opened every BAM
+- **Walker per cell with only that cell's BAM.** Results: unchanged (checked 2026-11-09, batch 02: Walker VCFs
+  identical in all 10 cells, against B3 and between two phase C runs). Walker reads only the BAM whose read-group sample is the cell - it opened every BAM
   of the batch for every variant and skipped the others - so each Walker task now gets one BAM instead of all. Faster
   (no other BAMs opened per variant) and, on GCP, ~1/11 of the input copied to each task VM.
 - **RF scores stay with their own variant** (`test_randomforest.R`). Results: unchanged unless a cell's SNV VCF has
@@ -33,8 +39,8 @@ How to keep this file: add an entry with every change that is merged; say "Resul
   reference: `get_context.R` drops them) to the end, and were then written back by row position - so every variant
   after such a variant got its neighbour's PTAprob (v1 bug, same kind as the B1 indel-type fix). Now put back in VCF
   order; such variants get no PTAprob (as intended) and are counted in the task log ("variant(s) without a feature
-  row"). Shown by `tests/R/test_randomforest.R` (fails on the old script). Real-data check: `compare_ptaprob.py`
-  before/after - `changed` = 0 for every cell means it never happened in that data.
+  row"). Shown by `tests/R/test_randomforest.R` (fails on the old script). Batch 02 (2026-11-09): one cell has 7
+  such SNVs (logged by both runs), yet no score changed in any cell - they were the last records, so nothing shifted.
 
 ### Tests
 - **Local R test suite** `tests/run_R_tests.sh` (synthetic data; hg38 positions from BSgenome): ptatoCutoff
@@ -58,7 +64,10 @@ How to keep this file: add an entry with every change that is merged; say "Resul
     against MutationalPatterns' `mut_matrix()` falls back to the v1 route if the counts differ. 25 computations take
     about as long as one v1 computation.
   - Checked: synthetic cells (local R): with 1 computation and no noise the cutoff equals the v1 value exactly; the
-    real process command run locally. Real-data before/after: pending.
+    real process command run locally. Real data (batch 02, 2026-11-09, B3 phasing reused, so identical scores): 7 of
+    10 cutoffs move by <= 0.025; PASS SNVs 19,550 -> 19,304 (-1.3%; Cell_03 0.4 -> 0.3875, -574; Cell_07 0.3625 ->
+    0.3875, +523); PASS indels identical; gained calls Walker-flagged 7.7% vs 3.8%. Cell_03 keeps 0.3875 in a rerun
+    with re-executed phasing; Cell_07 flips back to 0.3625 there (see "Known issue: run-to-run differences").
   - Settings: `thresholds.ini [PTATO] cutoff_replicates = 25`, `cutoff_noise_sd = 0.005`; **1 and 0 = v1 behaviour**.
 
 ### GCP
