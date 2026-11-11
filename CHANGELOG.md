@@ -3,7 +3,7 @@
 Changes compared with PTATO v2 (branch `main`, 2026-09-23). Newest first. Every entry says whether it changes
 **results** (the calls PTATO reports), why, how it was checked, and the commit. Before/after comparisons on real data
 use batch 02 (10 cells + 1 normal) unless stated otherwise; reported numbers are aggregate (no sample names).
-Design notes and the full reasoning behind the decisions: `PTATO_2.0.0_PLAN.md` (outside the repository).
+Design notes and the full reasoning behind the decisions: `docs/PTATO_2.0.0_PLAN.md`.
 
 How to keep this file: add an entry with every change that is merged; say "Results: unchanged" when that is so.
 
