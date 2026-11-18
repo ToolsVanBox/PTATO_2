@@ -9,6 +9,26 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### Walker 3.0.0 (2026-11-18; branch `dev/ptato-2.0-takeover`)
+- **Walker 2.2.0 -> 3.0.0** (`ToolsVanBox/Walker`, branch `dev/walker-3.0.0`; image `walker:3.0.0`, not built yet).
+  Results: **changed** - Walker scores are on a new scale and use mate pairs, so the Walker half of the per-cell
+  cutoff and the WalkerContradicted flags change; not yet measured. What changed in Walker: mate-pair linkage
+  (2.x skipped the mate, unintended - confirmed with Walker's author), fragments counted once, read filters (proper
+  pairs, MAPQ/BQ >= 20), symmetric scoring with a per-cell background discordance estimated from gHet pairs, bug fixes
+  (likelihood underflow, records lost at bin boundaries, indel branches, shared file handles), QC report. See the
+  Walker CHANGELOG.
+- New module `modules/local/ShortVariants/Walker/3.0.0/` (2.2.0 kept). Walker now also gets the reference FASTA (96-channel
+  profiles by Walker class in its QC report) and, with `params.walker_phased_qc` (default true), SHAPEIT's phased VCFs
+  of the donor (QC only: read-based vs statistical phase; Walker then starts after SHAPEIT). Walker options in
+  `thresholds.ini [Walker]`.
+- **Walker score classes in `thresholds.ini [PTATO]`**: `walker_supported_ws` / `walker_contradicted_ws`, used by
+  `ptatoCutoff.R` (was hard-coded 1000 / 1), `ptatoFilter.R` (WS < 1), `ptato_donor_vcf.py` (WC) and the Walker QC
+  report. Set to 15 / 1 for Walker 3.0.0 - **provisional** until the first test run is reviewed. Without the keys the
+  scripts use 1000 / 1 (2.x scale). Tests: `tests/R/test_ptato_cutoff.R` (1000 / 1 given explicitly = default; an
+  unreachable supported threshold -> cosine half only) and `test_ptato_filter.R` (threshold 15 flags WS 10).
+- Published: `QC/walker/<cell>/<run>.<cell>.walker.qc.{pdf,tsv}` (always); the gHet pair table with the intermediate
+  Walker files.
+
 ### Callable genome moves to ASAP (decided 2026-11-04)
 - **CallableLoci removed from PTATO.** Results: unchanged (PTATO 2.0.0 never ran CallableLoci). Removed: the
   `[CallableLoci]` section of `thresholds.ini`, `bin/AutosomalCallableLoci.R`, the GATK 3 CallableLoci arguments in

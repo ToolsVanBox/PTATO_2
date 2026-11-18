@@ -61,7 +61,7 @@ workflow PTATO {
 
     // Variant calling 
     if ( params.run.ShortVariants.toString().toBoolean() ){
-        ShortVariants( ch_calling_vcf, ch_input_bams )
+        ShortVariants( ch_calling_vcf, ch_input_bams, fasta, fai )
     }
 
 

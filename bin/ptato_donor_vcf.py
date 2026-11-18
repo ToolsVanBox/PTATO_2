@@ -3,13 +3,14 @@
 ptato_donor_vcf.py - one annotated VCF per batch with every variant PTATO scored in any cell (phase B3).
 
     ptato_donor_vcf.py --run <run_id> --samples s1,s2 --snv-scored a,b --snv-pass a,b --indel-scored a,b \
-        --indel-pass a,b --walker a,b --cutoff a,b --out <run_id>.ptato.donor.vcf
+        --indel-pass a,b --walker a,b --cutoff a,b --out <run_id>.ptato.donor.vcf \
+        [--walker-supported-ws 1000 --walker-contradicted-ws 1]
 
 Comma-separated lists in the same cell order (per cell: PTATO's scored SNV VCF, its filtered (PASS) SNV VCF, the
 scored and filtered indel VCFs, the Walker VCF, ptaprobcutoff.txt). Sites: every SNV / indel scored in >= 1 cell,
 in the contig order of the first scored VCF's header. One column per cell, FORMAT:
   GT   genotype (from the cell's scored VCF)      PTA  PTAprob used (model 1; model 2 / 3 when missing)
-  PTP  1 = PASS in this cell, 0 = FAIL            WS   Walker score;  WC  1 = Walker contradicts (WS < 1)
+  PTP  1 = PASS in this cell, 0 = FAIL            WS   Walker score;  WC  1 = Walker contradicts (WS < --walker-contradicted-ws)
 (not PP / PS: reserved VCF FORMAT keys - genotype posteriors and phase set)
 INFO: TYPE (SNV / INDEL), NCALLED (cells with the variant), NPASS (cells where it passes). The header has each
 cell's cutoff (##PTATO_cutoff). A cell without the variant: '.'. Standard library only (bgzip/tabix afterwards).
@@ -64,6 +65,9 @@ def main():
     p.add_argument('--out', required=True)
     for opt in ('--samples', '--snv-scored', '--snv-pass', '--indel-scored', '--indel-pass', '--walker', '--cutoff'):
         p.add_argument(opt, required=True)
+    # Walker score classes (thresholds.ini [PTATO]); defaults = Walker 2.x scale
+    p.add_argument('--walker-supported-ws', type=float, default=1000.0)
+    p.add_argument('--walker-contradicted-ws', type=float, default=1.0)
     a = p.parse_args()
     lists = [x.split(',') for x in (a.samples, a.snv_scored, a.snv_pass, a.indel_scored, a.indel_pass, a.walker, a.cutoff)]
     if len({len(x) for x in lists}) != 1:
@@ -90,7 +94,7 @@ def main():
                 ws = fmt_value(c, 'WS')
                 data[k]['WS'] = ws
                 try:
-                    data[k]['WC'] = '1' if ws is not None and float(ws) < 1 else ('0' if ws is not None else None)
+                    data[k]['WC'] = '1' if ws is not None and float(ws) < a.walker_contradicted_ws else ('0' if ws is not None else None)
                 except ValueError:
                     data[k]['WC'] = None
         per_cell.append(data)
@@ -113,10 +117,11 @@ def main():
                   'when missing). Indels: 1 = on the indel exclude list or a C/T insertion of 5+ bases, else 0">\n')
         out.write('##FORMAT=<ID=PTP,Number=1,Type=Integer,Description="1 = PASS in this cell (PTAprob <= the cell\'s '
                   'cutoff; indels: PTA <= 0.5), 0 = FAIL">\n')
-        out.write('##FORMAT=<ID=WS,Number=1,Type=Float,Description="Walker score (linked reads; >= 1000 supports, '
-                  '< 1 contradicts; missing = no informative reads)">\n')
+        out.write('##FORMAT=<ID=WS,Number=1,Type=Float,Description="Walker score (linked reads; >= %g supports, '
+                  '< %g contradicts; missing = no informative reads)">\n'
+                  % (a.walker_supported_ws, a.walker_contradicted_ws))
         out.write('##FORMAT=<ID=WC,Number=1,Type=Integer,Description="1 = Walker contradicts this variant in this '
-                  'cell (WS < 1)">\n')
+                  'cell (WS < %g)">\n' % a.walker_contradicted_ws)
         for n, (cut, walk, cos) in zip(names, cutoffs):
             out.write('##PTATO_cutoff=<ID=%s,Cutoff=%s,Walker=%s,Cossim=%s>\n' % (n, cut, walk, cos))
         out.write('\t'.join(['#CHROM', 'POS', 'ID', 'REF', 'ALT', 'QUAL', 'FILTER', 'INFO', 'FORMAT'] + names) + '\n')

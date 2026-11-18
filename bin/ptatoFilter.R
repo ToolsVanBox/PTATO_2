@@ -7,6 +7,8 @@ ptato_vcf_fname <- args[1]
 walker_vcf_fname <- args[2]
 ptaprob_cutoff_fname <- args[3]
 out_vcf_fname <- args[4]
+# WS below this = Walker contradicts (optional; thresholds.ini [PTATO] walker_contradicted_ws; default 1)
+contradicted_ws <- if (length(args) >= 5) as.numeric(args[5]) else 1
 
 ptato_vcf <- readVcf( ptato_vcf_fname )
 
@@ -53,9 +55,10 @@ vkey <- function(v) {
   paste(as.character(seqnames(rr)), start(rr), as.character(rr$REF),
         vapply(rr$ALT, function(x) as.character(x)[1], ""), sep = ":")
 }
-contradicted <- vkey(walker_vcf)[which(walker_gr_df$WS < 1)]
+contradicted <- vkey(walker_vcf)[which(walker_gr_df$WS < contradicted_ws)]
 flag_row <- DataFrame(Number = "0", Type = "Flag",
-                      Description = "Walker (linked reads) contradicts this variant in this cell (WS < 1); flag only, not filtered")
+                      Description = paste0("Walker (linked reads) contradicts this variant in this cell (WS < ", contradicted_ws,
+                                           "); flag only, not filtered"))
 rownames(flag_row) <- "WalkerContradicted"
 info(header(ptatofilter_vcf)) <- rbind(info(header(ptatofilter_vcf)), flag_row)
 info(ptatofilter_vcf)$WalkerContradicted <- vkey(ptatofilter_vcf) %in% contradicted

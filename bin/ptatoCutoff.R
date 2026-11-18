@@ -16,6 +16,10 @@ out_table_fname = args[5]
 # cell's PTAprob plus normal noise (sd = noise_sd, seed fixed). 1 and 0 reproduce the single computation of v1.
 n_replicates <- if (length(args) >= 6) as.integer(args[6]) else 25L
 noise_sd <- if (length(args) >= 7) as.numeric(args[7]) else 0.005
+# Walker score classes (optional; thresholds.ini [PTATO] walker_supported_ws / walker_contradicted_ws). The defaults
+# are the Walker 2.x scale (1000 / 1); Walker 3.x scores on another scale (about 3 per concordant fragment).
+true_ws <- if (length(args) >= 8) as.numeric(args[8]) else 1000
+false_ws <- if (length(args) >= 9) as.numeric(args[9]) else 1
 
 library( ref_genome, character.only = TRUE )
 genome <- gsub(ref_genome, pattern = ".*\\.", replacement = "") # assuming the ref_genome is BSgenome object (eg BSgenome.Hsapiens.UCSC.hg38)
@@ -48,9 +52,6 @@ walker_gr_df$WS <- as.numeric(geno(walker_vcf)$WS)
 
 merged_df <- merge(ptato_gr_df, walker_gr_df, by=c("seqnames","start"), sort = FALSE)
 merged_df_scores <- na.omit(merged_df[,c("seqnames","start","PTAprob","WS")])
-
-true_ws <- 1000
-false_ws <- 1
 
 # the linked read (walker) analysis determined a small set of true and false positive variants
 # a range of PTAprob cutoff values is made, and for each cutoff the number of included and excluded linked-read based true and false positives is calculated (with precision, recall, specificity and accuracy)

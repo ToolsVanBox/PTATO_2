@@ -24,10 +24,10 @@ ws <- vapply(v, `[[`, 0, 3)
 w <- !is.na(ws)
 walker <- write_vcf("CELL_1.walker.vcf", rep("chr1", sum(w)), pos[w], "C", "T", "GT:WS", paste0("0/1:", ws[w]), ws_header)
 
-run_filter <- function(cutoff_line, out) {
+run_filter <- function(cutoff_line, out, extra = character()) {
   cut <- file.path(work_dir, paste0(out, ".cutoff.txt"))
   writeLines(cutoff_line, cut)
-  check_ok(run_script("ptatoFilter.R", c(scored, walker, cut, out)), "ptatoFilter.R")
+  check_ok(run_script("ptatoFilter.R", c(scored, walker, cut, out, extra)), "ptatoFilter.R")
   readVcf(out)
 }
 
@@ -38,6 +38,15 @@ stopifnot(identical(sort(got), sort(want)))
 flagged <- got[info(f)$WalkerContradicted]
 stopifnot(identical(flagged, key("contra")))
 stopifnot(any(grepl("0.4 \\(0.38 - 0.42\\)", meta(header(f))$PTAprobCutoff$Value)))
+
+# contradicted threshold as 5th argument (thresholds.ini walker_contradicted_ws): WS 10 < 15 is flagged too
+f15 <- run_filter("0.4 0.38 0.42", "filtered_ws15.vcf", extra = "15")
+got15 <- vcf_keys("filtered_ws15.vcf")
+stopifnot(identical(sort(got15[info(f15)$WalkerContradicted]), sort(key(c("contra", "walker_10")))))
+stopifnot(grepl("WS < 15", info(header(f15))["WalkerContradicted", "Description"]))
+# explicit 1 = the default
+f1 <- run_filter("0.4 0.38 0.42", "filtered_ws1.vcf", extra = "1")
+stopifnot(identical(vcf_keys("filtered_ws1.vcf")[info(f1)$WalkerContradicted], key("contra")))
 
 # no usable cutoff (NA) -> 0.5
 invisible(run_filter("NA NA NA", "filtered_na.vcf"))

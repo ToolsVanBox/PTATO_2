@@ -13,7 +13,7 @@ include { BCFTOOLS_ANNOTATE_GNOMAD } from '../modules/local/gnomad/annotate/main
 include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main' 
 include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
 include { mergeABtable } from '../modules/local/ShortVariants/ABtables/MergeABtables/main' 
-include { walker } from '../modules/local/ShortVariants/Walker/2.2.0/main' 
+include { walker } from '../modules/local/ShortVariants/Walker/3.0.0/main' 
 include { getContext } from '../modules/local/ShortVariants/getContext/main' 
 include { sort } from '../modules/local/ShortVariants/bedtools/sort/main' 
 include { closest } from '../modules/local/ShortVariants/bedtools/closest/main' 
@@ -35,6 +35,8 @@ workflow ShortVariants {
     take: 
         input_vcfs
         bams
+        fasta       // reference FASTA + index (Walker QC: 96-channel profiles)
+        fai
     main:
         // Retrieve the normal id 
         ch_normal_id = bams
@@ -172,9 +174,19 @@ workflow ShortVariants {
         mergeABtable(createABtable.out.groupTuple( by: [0,1] ))
         
         
-        // walker - per cell with only that cell's BAM (phase C). Walker reads only the BAM whose read-group sample is the
-        // cell (it opened every BAM per variant and skipped the others), so the output is the same; on GCP each task no
-        // longer copies every BAM of the batch to its VM.
+        // walker 3.0.0 - per cell with only that cell's BAM (phase C). With params.walker_phased_qc (default) every
+        // cell also gets SHAPEIT's per-chromosome phased VCFs of its donor, for the QC comparison of read-based and
+        // statistical phase (not used for the score); Walker then starts after all SHAPEIT jobs of the donor.
+        if ( params.walker_phased_qc.toString().toBoolean() ) {
+            ch_walker_phased = phased_vcfs
+                .map { donor_id, _sample_id, _chrom, vcf, tbi -> [ donor_id, vcf, tbi ] }
+                .groupTuple( by: 0, size: chroms.size() )
+                // sorted by name: a stable command line, so -resume finds the task again
+                .map { donor_id, vcfs, tbis -> [ donor_id, vcfs.toSorted { f -> f.name }, tbis.toSorted { f -> f.name } ] }
+        } else {
+            ch_walker_phased = ch_germline_vcf
+                .map { donor_id, _germline_sample_id, _vcf, _tbi -> [ donor_id, [], [] ] }
+        }
         ch_cell_bams = bams
             .map { meta, bam, bai -> [ meta.run_id, meta.id, bam, bai ] }
         input_walker = ch_germline_vcf
@@ -188,7 +200,8 @@ workflow ShortVariants {
             .map { donor_id, cell, germline_sample_id, germline_vcf, germline_tbi, sample_id, somatic_vcf, somatic_tbi, bam, bai ->
                 [ donor_id, germline_sample_id, germline_vcf, germline_tbi, [ cell ], [ bam ], [ bai ], sample_id, somatic_vcf, somatic_tbi ]
             }
-        walker(input_walker)
+            .combine( ch_walker_phased, by: 0 )
+        walker( input_walker, fasta, fai )
         walker_bgziptabix( toNfcore( walker.out
             .map{ donor_id, sample_id, walker_vcf, _walker_bed, _walker_txt ->
                 [ donor_id, sample_id, walker_vcf ]

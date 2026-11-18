@@ -12,8 +12,10 @@ process ptatoFilter {
     tuple( val(donor_id), val(sample_id), path("${sample_id}.snvs.ptato.filtered.vcf"), emit: ptatofilter_out)
 
   script:
+    // ext.args: the WS below which Walker contradicts a call (thresholds.ini [PTATO] walker_contradicted_ws)
+    def args = task.ext.args ?: ''
     """
-    ptatoFilter.R ${ptato_vcf} ${walker_vcf} ${ptaprob_cutoff} ${sample_id}.snvs.ptato.filtered.vcf
+    ptatoFilter.R ${ptato_vcf} ${walker_vcf} ${ptaprob_cutoff} ${sample_id}.snvs.ptato.filtered.vcf ${args}
     """
   stub:
     """

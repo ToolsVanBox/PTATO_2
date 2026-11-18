@@ -58,6 +58,13 @@ stopifnot(nrow(tab) == 101, identical(colnames(tab)[1:3], c("PTAprob_cutoff", "T
 b <- cutoff(scored)
 stopifnot(identical(a$tok, b$tok))
 
+# Walker classes as arguments 8 / 9 (thresholds.ini walker_supported_ws / walker_contradicted_ws): 1000 / 1 = default
+w <- cutoff(scored, extra = c("25", "0.005", "1000", "1"))
+stopifnot(identical(w$tok, a$tok))
+# a supported threshold no variant reaches: no Walker half (NA), the cosine half alone
+n <- cutoff(scored, extra = c("25", "0.005", "5000", "1"))
+stopifnot(is.na(n$num[2]), n$num[1] == n$num[3])
+
 # Walker precision below the threshold: the cosine half alone (B1: compared as a number)
 p <- cutoff(scored, prec = "1.01")
 stopifnot(p$num[1] == p$num[3], p$num[2] == a$num[2])

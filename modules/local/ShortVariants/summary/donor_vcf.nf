@@ -21,11 +21,12 @@ process PTATO_DONOR_VCF {
     def indel_pass_csv = [ indel_pass ].flatten().join(',')
     def walker_csv = [ walker ].flatten().join(',')
     def cutoff_csv = [ cutoffs ].flatten().join(',')
+    def args = task.ext.args ?: ''
     """
     ptato_donor_vcf.py --run ${run_id} --samples ${samples_csv} \\
         --snv-scored ${snv_scored_csv} --snv-pass ${snv_pass_csv} \\
         --indel-scored ${indel_scored_csv} --indel-pass ${indel_pass_csv} \\
-        --walker ${walker_csv} --cutoff ${cutoff_csv} --out ${run_id}.ptato.donor.vcf
+        --walker ${walker_csv} --cutoff ${cutoff_csv} --out ${run_id}.ptato.donor.vcf ${args}
     """
   stub:
     """
