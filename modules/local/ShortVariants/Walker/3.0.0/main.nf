@@ -22,6 +22,7 @@ process walker {
     tuple( val(donor_id), val(sample_id), path("${sample_id}.walker.vcf"), path("${sample_id}.walker.bed"), path("${sample_id}.walker.txt"), emit: walker_out)
     tuple( val(donor_id), val(sample_id), path("${sample_id}.walker.qc.pdf"), path("${sample_id}.walker.qc.tsv"), emit: qc)
     tuple( val(donor_id), val(sample_id), path("${sample_id}.walker.pairs.txt"), emit: pairs)
+    tuple( val(donor_id), val(sample_id), path("${sample_id}.walker.burden.txt"), emit: burden, optional: true)
 
   script:
     def b = bam_files ? ' -b ' + [ bam_files ].flatten().join(' -b ') : ''
@@ -42,6 +43,6 @@ process walker {
   stub:
     """
     touch ${sample_id}.walker.vcf ${sample_id}.walker.bed ${sample_id}.walker.txt ${sample_id}.walker.pairs.txt
-    touch ${sample_id}.walker.qc.pdf ${sample_id}.walker.qc.tsv
+    touch ${sample_id}.walker.qc.pdf ${sample_id}.walker.qc.tsv ${sample_id}.walker.burden.txt
     """
 }

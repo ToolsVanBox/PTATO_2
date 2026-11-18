@@ -202,7 +202,7 @@ workflow ShortVariants {
             }
             .combine( ch_walker_phased, by: 0 )
         walker( input_walker, fasta, fai )
-        walker_bgziptabix( toNfcore( walker.out
+        walker_bgziptabix( toNfcore( walker.out.walker_out
             .map{ donor_id, sample_id, walker_vcf, _walker_bed, _walker_txt ->
                 [ donor_id, sample_id, walker_vcf ]
             }

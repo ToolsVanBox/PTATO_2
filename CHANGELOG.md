@@ -26,8 +26,10 @@ How to keep this file: add an entry with every change that is merged; say "Resul
   report. Set to 15 / 1 for Walker 3.0.0 - **provisional** until the first test run is reviewed. Without the keys the
   scripts use 1000 / 1 (2.x scale). Tests: `tests/R/test_ptato_cutoff.R` (1000 / 1 given explicitly = default; an
   unreachable supported threshold -> cosine half only) and `test_ptato_filter.R` (threshold 15 flags WS 10).
-- Published: `QC/walker/<cell>/<run>.<cell>.walker.qc.{pdf,tsv}` (always); the gHet pair table with the intermediate
-  Walker files.
+- Published: `QC/walker/<cell>/<run>.<cell>.walker.qc.{pdf,tsv}` (always); the gHet pair table and the burden table
+  with the intermediate Walker files.
+- Walker's LiRA-style mutation-rate estimate is on (`[Walker] burden = True`): an independent, linked-read-based burden
+  per cell in the QC report, to compare with ASAP's burden (not a replacement; it excludes losses before Walker).
 
 ### Callable genome moves to ASAP (decided 2026-11-04)
 - **CallableLoci removed from PTATO.** Results: unchanged (PTATO 2.0.0 never ran CallableLoci). Removed: the
