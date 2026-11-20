@@ -11,6 +11,7 @@ include { TABIX_TABIX as shapeit_tabix } from '../modules/nf-core/tabix/tabix/ma
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 include { BCFTOOLS_ANNOTATE_GNOMAD } from '../modules/local/gnomad/annotate/main'
 include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main' 
+include { shapeit5 } from '../modules/local/ShortVariants/ShapeIt_5_1_1/main' 
 include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
 include { mergeABtable } from '../modules/local/ShortVariants/ABtables/MergeABtables/main' 
 include { walker } from '../modules/local/ShortVariants/Walker/3.0.0/main' 
@@ -149,15 +150,35 @@ workflow ShortVariants {
         if ( !chr_maps_files || !chr_ref_files ) {
             error "SHAPEIT resources not found: ${params.shapeit.maps}/*gmap.gz (${chr_maps_files.size()} files), ${params.shapeit.reference}/* (${chr_ref_files.size()} files)"
         }
-        def chr_maps = channel.value( chr_maps_files )
-        def chr_ref = channel.value( chr_ref_files )
         chroms_file = file(params.shapeit.chroms, checkIfExists: true)
-        chroms = chroms_file.readLines()
+        chroms = chroms_file.readLines().collect { c -> c.trim() }.findAll { c -> c }
         input_germline_vcfs_chroms = ch_germline_vcf.combine( chroms )
-        shapeit( input_germline_vcfs_chroms, chr_ref, chr_maps )
+        if ( params.shapeit_tool == 'shapeit5' ) {
+            // SHAPEIT5 phase_common, single-threaded with a fixed seed (reproducible); per chromosome only its own map
+            // and reference panel (+ index), found by name whether the files use "1" or "chr1"
+            if ( (params.shapeit_threads as int) != 1 ) {
+                log.warn "SHAPEIT5 with shapeit_threads = ${params.shapeit_threads}: results are not reproducible (one shared random-number generator); use 1"
+            }
+            def per_chrom = chroms.collectEntries { c ->
+                def maps = filesForChrom(chr_maps_files, c)
+                def refs = filesForChrom(chr_ref_files, c).findAll { f -> f.name.endsWith('.vcf.gz') || f.name.endsWith('.bcf') }
+                def idx = filesForChrom(chr_ref_files, c).findAll { f -> f.name.endsWith('.tbi') || f.name.endsWith('.csi') }
+                if ( maps.size() != 1 || refs.size() != 1 || idx.size() != 1 ) {
+                    error "SHAPEIT resources for chromosome ${c}: expected 1 map, 1 reference panel and 1 index, found ${maps*.name}, ${refs*.name}, ${idx*.name}"
+                }
+                [ (c): [ refs[0], idx[0], maps[0] ] ]
+            }
+            shapeit5( input_germline_vcfs_chroms
+                .map { donor_id, sample_id, vcf, tbi, chrom -> [ donor_id, sample_id, vcf, tbi, chrom ] + per_chrom[chrom] } )
+            ch_phased_raw = shapeit5.out.phased_vcf
+        } else {
+            // SHAPEIT4 4.2.2 (as in PTATO 2.0.0 before 2026-11-20; kept for comparison): all resource files staged
+            shapeit( input_germline_vcfs_chroms, channel.value( chr_ref_files ), channel.value( chr_maps_files ) )
+            ch_phased_raw = shapeit.out.phased_vcf
+        }
         // phased VCFs are already compressed: index only (the file itself travels in meta.vcf)
         // the chromosome travels in meta (phase B3: was parsed back from the file name)
-        shapeit_tabix( shapeit.out
+        shapeit_tabix( ch_phased_raw
             .map{ donor_id, sample_id, chrom, phased_vcf ->
             [ [ id: phased_vcf.name, donor_id: donor_id, sample_id: sample_id, chrom: chrom, vcf: phased_vcf ], phased_vcf ]
             } )
@@ -170,7 +191,7 @@ workflow ShortVariants {
             donor_id, _phased_sample_id, chrom, phased_vcf_gz, phased_tbi, _germline_sample_id, germline_vcf_gz, germline_tbi, somatic_sample_id, somatic_vcf_gz, somatic_tbi ->
             [ donor_id, somatic_sample_id, chrom, phased_vcf_gz, phased_tbi, germline_vcf_gz, germline_tbi, somatic_vcf_gz, somatic_tbi ]
             }
-        createABtable(AB_input)
+        createABtable(AB_input, ch_normal_id)
         mergeABtable(createABtable.out.groupTuple( by: [0,1] ))
         
         
@@ -348,9 +369,6 @@ workflow ShortVariants {
         // Change bgzip and tabix with nf-core versions
         // Lower resources for snpsift? 
         // Will this workflow be to big?
-        // Update shapit? 
-            // Shapit 4 vs 5 
-            // eagle2?
         // Get bedtools to be nf-core 
             // How does this handle the additional files? 
             // Do the restarts work correctly for these steps? 
@@ -359,6 +377,14 @@ workflow ShortVariants {
         // Check if for walker you need all bam files or just the file that you target
 }
 
+
+// Files of one chromosome among the SHAPEIT resources: the chromosome name ("1" or "chr1" alike) delimited by
+// non-alphanumeric characters, e.g. chr1.b38.gmap.gz or ..._chr1.filtered...vcf.gz (not chr10 / chr11 ...)
+def filesForChrom(files, chrom) {
+    def c = chrom.toString().replaceFirst(/^chr/, '')
+    def pattern = java.util.regex.Pattern.compile('(^|[^A-Za-z0-9])(chr)?' + java.util.regex.Pattern.quote(c) + '([^A-Za-z0-9]|$)')
+    return files.findAll { f -> pattern.matcher(f.name).find() }
+}
 
 // [ donor_id, sample_id, file ] -> nf-core [ meta, file ]. meta.id is the file name without its extension, so the
 // compressed file keeps the old name (<name>.vcf -> <name>.vcf.gz) that later steps rely on.

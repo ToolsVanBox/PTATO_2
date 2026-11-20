@@ -22,6 +22,9 @@ phased_germline_vcf_fname <- args[3]
 chrom <- args[4]
 output_file <- args[5]
 ref_genome <- args[6]
+# optional: sample whose phased genotypes (and heterozygous sites) are used for every cell, e.g. the normal;
+# empty / absent = each cell's own phased genotypes (as random forest v1.0.0 was trained)
+phase_sample <- if (length(args) >= 7 && nzchar(args[7])) args[7] else NA
 flank <- 200000
 
 somatic_vcf <- readVcf(somatic_vcf_fname)

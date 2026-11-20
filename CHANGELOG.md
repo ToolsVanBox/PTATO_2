@@ -9,6 +9,27 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### Phasing: SHAPEIT5, reproducible (2026-11-20; branch `dev/ptato-2.0-takeover`)
+- **SHAPEIT4 4.2.2 -> SHAPEIT5 5.1.1 `phase_common`** (`params.shapeit_tool = 'shapeit5'`; module
+  `modules/local/ShortVariants/ShapeIt_5_1_1/`, based on the nf-core `shapeit5/phasecommon` module and its Seqera Wave
+  image). Results: changed (phasing feeds the AB tables, Walker's block joining and phase QC); to be measured in the
+  test run. SHAPEIT4 stays selectable (`shapeit_tool = 'shapeit4'`) for the comparison.
+- **Reproducible phasing (HANDOVER item 1).** SHAPEIT5's source shares one random-number generator across threads; the
+  tool itself warns that multi-threading prevents reproducing a run with `--seed`. PTATO now runs `phase_common`
+  single-threaded with a fixed seed (`params.shapeit_threads = 1`, `params.shapeit_seed = 15052011`; a warning if
+  threads != 1). Chromosomes still run in parallel. This removes the cause of the run-to-run differences measured at
+  the handover (~20% of scores, 6 of 10 cutoffs, -2.3% PASS).
+- **Per-chromosome resources:** each SHAPEIT5 task stages only its chromosome's genetic map and reference panel (+
+  index), found by name for "1" and "chr1" alike (`filesForChrom`); before, every task received all chromosomes' files
+  (a full copy of the panel set per task on GCP). A missing or ambiguous file stops the run at start with a message.
+- Notes from the SHAPEIT5 source: input sites absent from the reference panel are not phased (removed from the
+  output, counted in the task's `.shapeit5.log`); at least 50 samples incl. the panel are required (fine with the
+  1000G panel); the output format follows the file name (`.vcf.gz`).
+- **AB tables: phase source selectable** (`params.ab_phase_source`): `'cell'` (default; each cell's own phased
+  genotypes, as random forest v1.0.0 was trained - results unchanged) or `'normal'` (the normal's haplotypes for every
+  cell: more sites, no cell genotype noise, independent of the other cells in the batch). Switch to `'normal'` together
+  with a retrained random forest. New test `tests/R/test_ab_table.R`.
+
 ### Walker 3.0.0 (2026-11-18; branch `dev/ptato-2.0-takeover`)
 - **Walker 2.2.0 -> 3.0.0** (`ToolsVanBox/Walker`, branch `dev/walker-3.0.0`; image `walker:3.0.0`, not built yet).
   Results: **changed** - Walker scores are on a new scale and use mate pairs, so the Walker half of the per-cell

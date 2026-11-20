@@ -22,7 +22,13 @@ AB_somatic <- function( somatic_mut ) {
   # Determine samples where variant is called
   gt <- geno(somatic_mut)$GT
   samples_present <- colnames(gt)[gt == "0|1" | gt == "0/1" | gt == "1|1" | gt == "1/1"]
-  ab_tables_l <- lapply(samples_present, function(samplename) {.plot_AB_sample(germline_vcf_phased_pos_rshet, somatic_mut, samplename)})
+  if (!is.na(phase_sample) && !(phase_sample %in% colnames(geno(germline_vcf_phased_pos_rshet)$PGT))) {
+    stop("phase sample ", phase_sample, " is not in the phased VCF")
+  }
+  ab_tables_l <- lapply(samples_present, function(samplename) {
+    .plot_AB_sample(germline_vcf_phased_pos_rshet, somatic_mut, samplename,
+                    if (is.na(phase_sample)) samplename else phase_sample)
+  })
   ab_table <- do.call(rbind, ab_tables_l)
 
   message("Create out table")
@@ -30,19 +36,22 @@ AB_somatic <- function( somatic_mut ) {
 }
 
 
-.plot_AB_sample <- function(vcf4, vcf_somatic, samplename) {
+# phasename: the sample whose phased genotype defines the heterozygous sites and the haplotype of each allele (the
+# cell itself by default; e.g. the normal with params.ab_phase_source = 'normal'); the allele depths are the cell's.
+.plot_AB_sample <- function(vcf4, vcf_somatic, samplename, phasename = samplename) {
   var_start = start(vcf_somatic)
   var_end = end(vcf_somatic)
   varchr = as.character(seqnames(vcf_somatic))
   # filter out empty and non heterozygous variants
-  vcf5 <- vcf4[start(vcf4) == var_start | (geno(vcf4)$PGT[,samplename] != ".|." & geno(vcf4)$PGT[,samplename] != "1|1" & geno(vcf4)$PGT[,samplename] != "0|0" & geno(vcf4)$PGT[,samplename] != ".")]
+  pgt <- geno(vcf4)$PGT[,phasename]
+  vcf5 <- vcf4[start(vcf4) == var_start | (pgt != ".|." & pgt != "1|1" & pgt != "0|0" & pgt != ".")]
 
   if (length(vcf5) == 0) {
     message("Not enough mutations after filtering out empty and non heterozygous variants")
     return(0)
   }
   # Determine allele of variants
-  allele <- do.call(rbind, strsplit(geno(vcf5)$PGT[,samplename],"|"))[,1]
+  allele <- do.call(rbind, strsplit(geno(vcf5)$PGT[,phasename],"|"))[,1]
 
   # Switch ad for variants phased to allele 1.
   ad <- do.call(rbind, geno(vcf5)$AD[,samplename])
