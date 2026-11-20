@@ -23,7 +23,8 @@ How to keep this file: add an entry with every change that is merged; say "Resul
   `thresholds.ini [Walker]`.
 - **Walker score classes in `thresholds.ini [PTATO]`**: `walker_supported_ws` / `walker_contradicted_ws`, used by
   `ptatoCutoff.R` (was hard-coded 1000 / 1), `ptatoFilter.R` (WS < 1), `ptato_donor_vcf.py` (WC) and the Walker QC
-  report. Set to 15 / 1 for Walker 3.0.0 - **provisional** until the first test run is reviewed. Without the keys the
+  report. Set to 10 / 1 for Walker 3.0.0 (supported 10 decided 2026-11-20, first 15) - to be adapted after the first
+  test run. Without the keys the
   scripts use 1000 / 1 (2.x scale). Tests: `tests/R/test_ptato_cutoff.R` (1000 / 1 given explicitly = default; an
   unreachable supported threshold -> cosine half only) and `test_ptato_filter.R` (threshold 15 flags WS 10).
 - Published: `QC/walker/<cell>/<run>.<cell>.walker.qc.{pdf,tsv}` (always); the gHet pair table and the burden table
