@@ -68,6 +68,8 @@ def main():
     # Walker score classes (thresholds.ini [PTATO]); defaults = Walker 2.x scale
     p.add_argument('--walker-supported-ws', type=float, default=1000.0)
     p.add_argument('--walker-contradicted-ws', type=float, default=1.0)
+    # INFO key of known population variants (e.g. GNOMAD_COMMON): flagged per site as KNOWN; they never PASS
+    p.add_argument('--known-info', default='')
     a = p.parse_args()
     lists = [x.split(',') for x in (a.samples, a.snv_scored, a.snv_pass, a.indel_scored, a.indel_pass, a.walker, a.cutoff)]
     if len({len(x) for x in lists}) != 1:
@@ -75,7 +77,7 @@ def main():
     cells = sorted(zip(*lists))
     names = [s[len(a.run) + 1:] if s.startswith(a.run + '_') else s for s, *_ in cells]
 
-    contig_order, sites, per_cell, cutoffs = [], {}, [], []
+    contig_order, sites, per_cell, cutoffs, known = [], {}, [], [], set()
     for sample, snv_scored, snv_pass, indel_scored, indel_pass, walker, cutoff in cells:
         data = {}
         for scored, passed, vtype in ((snv_scored, snv_pass, 'SNV'), (indel_scored, indel_pass, 'INDEL')):
@@ -86,6 +88,9 @@ def main():
             for c in recs:
                 k = key(c)
                 sites.setdefault(k, (vtype, '.'))   # the ID column holds VariantAnnotation row names, not IDs
+                info = dict(x.split('=', 1) if '=' in x else (x, '') for x in c[7].split(';'))
+                if a.known_info and info.get(a.known_info, '').split(',')[0] == '1':
+                    known.add(k)
                 data[k] = {'GT': fmt_value(c, 'GT'), 'PTA': ptaprob_used(fmt_value(c, 'PTAprob')),
                            'PTP': '1' if k in pass_keys else '0'}
         for c in records(walker)[1]:
@@ -112,6 +117,9 @@ def main():
         out.write('##INFO=<ID=TYPE,Number=1,Type=String,Description="SNV or INDEL">\n')
         out.write('##INFO=<ID=NCALLED,Number=1,Type=Integer,Description="Cells with this variant (scored by PTATO)">\n')
         out.write('##INFO=<ID=NPASS,Number=1,Type=Integer,Description="Cells in which this variant passes PTATO">\n')
+        if a.known_info:
+            out.write('##INFO=<ID=KNOWN,Number=0,Type=Flag,Description="Known population variant (INFO/%s = 1 in the '
+                      'candidate calls); never PASS - likely germline leakage">\n' % a.known_info)
         out.write('##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n')
         out.write('##FORMAT=<ID=PTA,Number=1,Type=Float,Description="PTAprob used (random forest model 1; model 2 or 3 '
                   'when missing). Indels: 1 = on the indel exclude list or a C/T insertion of 5+ bases, else 0">\n')
@@ -137,7 +145,9 @@ def main():
                 n_pass += d['PTP'] == '1'
                 cols.append(':'.join(d.get(f) or '.' for f in fields))
             out.write('\t'.join([k[0], str(k[1]), vid or '.', k[2], k[3], '.', '.',
-                                 'TYPE=%s;NCALLED=%d;NPASS=%d' % (vtype, n_called, n_pass), ':'.join(fields)] + cols) + '\n')
+                                 'TYPE=%s;NCALLED=%d;NPASS=%d%s' % (vtype, n_called, n_pass,
+                                                                    ';KNOWN' if k in known else ''),
+                                 ':'.join(fields)] + cols) + '\n')
 
 
 if __name__ == '__main__':

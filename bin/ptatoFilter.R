@@ -1,5 +1,10 @@
 #!/usr/bin/env Rscript
 library(VariantAnnotation)
+.getSourceDir <- function() {
+  cmdArgs <- commandArgs(trailingOnly=FALSE)
+  dirname(gsub("--file=", "", cmdArgs[grep("--file=", cmdArgs)]))
+}
+source(file.path(.getSourceDir(), "functions", "known_variant.R"))
 
 # Get arguments
 args = commandArgs(trailingOnly=TRUE)
@@ -9,6 +14,9 @@ ptaprob_cutoff_fname <- args[3]
 out_vcf_fname <- args[4]
 # WS below this = Walker contradicts (optional; thresholds.ini [PTATO] walker_contradicted_ws; default 1)
 contradicted_ws <- if (length(args) >= 5) as.numeric(args[5]) else 1
+# known population variants (e.g. GNOMAD_COMMON; optional): never PASS; the number that would have passed is written
+# to the header (##PTATO_KnownVariantExcluded) - an estimate of germline leakage into the calls
+known_key <- if (length(args) >= 6) args[6] else ""
 
 ptato_vcf <- readVcf( ptato_vcf_fname )
 
@@ -44,8 +52,13 @@ if (is.na(PTAprob_cutoff)) {
 }
 PTAprob_cutoff_conf <- paste(as.numeric(PTAprob_cutoff_values[2]),'-',as.numeric(PTAprob_cutoff_values[3]))
 
-myfilteredrows <- which(ptato_gr_df$PTAprob <= PTAprob_cutoff)
+known <- known_variant(ptato_vcf, known_key)
+known_excluded <- sum(known & !is.na(ptato_gr_df$PTAprob) & ptato_gr_df$PTAprob <= PTAprob_cutoff)
+myfilteredrows <- which(ptato_gr_df$PTAprob <= PTAprob_cutoff & !known)
 ptatofilter_vcf <- ptato_vcf[myfilteredrows,]
+meta(header(ptatofilter_vcf))$PTATO_KnownVariantExcluded <- DataFrame(
+  "Value" = paste0('"', known_excluded, ' (INFO/', known_key, ' >= 1, PTAprob <= cutoff; not PASS)"'),
+  row.names = "PTATO_KnownVariantExcluded")
 
 # Walker (linked reads): flag, do not filter (decided 2026-10-08). v1 had a line meant to remove WS < 1 calls whose
 # result was never assigned, so it did nothing. Now a PASS call that Walker contradicts in this cell (WS < 1; no WS =

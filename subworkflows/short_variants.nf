@@ -45,13 +45,27 @@ workflow ShortVariants {
             .map { meta, _bam, _bai -> meta.id }
             .collect() 
 
+        // gnomAD common-allele marker (INFO/GNOMAD_COMMON, ASAP's module and resource), first, on the batch VCF: both
+        // branches use it. Germline: known population SNPs (het in the normal + GNOMAD_COMMON) replace dbSNP rsIDs, which
+        // ASAP does not write. Somatic: SMuRF keeps the marker on the candidates (no longer removed, 2026-11-20); PTATO
+        // leaves them out of the calibration and the PASS calls and counts them ([PTATO] known_variant_info).
+        if ( params.gnomad_annotation.toString().toBoolean() ) {
+            def gnomad = file( params.gnomad_common, checkIfExists: true )
+            def gnomad_tbi = file( "${params.gnomad_common}.tbi", checkIfExists: true )
+            BCFTOOLS_ANNOTATE_GNOMAD( input_vcfs, channel.value( [ gnomad, gnomad_tbi ] ) )
+            ch_annotated_vcfs = BCFTOOLS_ANNOTATE_GNOMAD.out.vcf.join( BCFTOOLS_ANNOTATE_GNOMAD.out.tbi )
+        } else {
+            log.warn "gnomad_annotation = false: germline hets are selected by the all-samples rule only (no known SNPs), and known population variants are not marked"
+            ch_annotated_vcfs = input_vcfs
+        }
+
         // Create germline vcf with all annotation fields for downstream steps 
         // only biallelic SNVs into the germline path (params.germline_biallelic_snvs; phase B3)
         if ( params.germline_biallelic_snvs.toString().toBoolean() ) {
-            GERMLINE_BIALLELIC_SNVS( input_vcfs )
+            GERMLINE_BIALLELIC_SNVS( ch_annotated_vcfs )
             ch_germline_source = GERMLINE_BIALLELIC_SNVS.out.vcf
         } else {
-            ch_germline_source = input_vcfs
+            ch_germline_source = ch_annotated_vcfs
         }
         ch_snpsift_input = ch_germline_source
             .combine(ch_normal_id)
@@ -69,16 +83,7 @@ workflow ShortVariants {
         ch_germline_vcf = fromNfcore( SnpSift_bgziptabix.out.gz_tbi )
 
 
-        // gnomAD common-allele marker (INFO/GNOMAD_COMMON, ASAP's module and resource) on the VCF that goes into SMuRF;
-        // SMuRF filters those alleles as KnownVariant (thresholds.ini: known_variant_info = GNOMAD_COMMON)
-        if ( params.gnomad_annotation.toString().toBoolean() ) {
-            def gnomad = file( params.gnomad_common, checkIfExists: true )
-            def gnomad_tbi = file( "${params.gnomad_common}.tbi", checkIfExists: true )
-            BCFTOOLS_ANNOTATE_GNOMAD( input_vcfs, channel.value( [ gnomad, gnomad_tbi ] ) )
-            ch_smurf_vcfs = BCFTOOLS_ANNOTATE_GNOMAD.out.vcf.join( BCFTOOLS_ANNOTATE_GNOMAD.out.tbi )
-        } else {
-            ch_smurf_vcfs = input_vcfs
-        }
+        ch_smurf_vcfs = ch_annotated_vcfs
 
         // SMuRF + bgzip + tabix 
         def thresholds = file( params.thresholds_ini, checkIfExists: true )

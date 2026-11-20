@@ -53,6 +53,18 @@ check_ok(run_script("excludeIndels.R", c(empty <- write_vcf("EMPTY0.indels.vcf",
                                                              character(), "", character()), "context.bed", bed_gz,
                                           "EMPTY0.indels.ptato.vcf")), "excludeIndels.R (BED, no indels)")
 
+# known population variants in the indel filter (3rd argument): never PASS, counted in the header
+iv <- readVcf("CELL_1.indels.ptato.vcf")
+info(header(iv)) <- rbind(info(header(iv)), DataFrame(Number = "A", Type = "Integer", Description = "Common gnomAD allele",
+                                                    row.names = "GNOMAD_COMMON"))
+gk <- vcf_keys("CELL_1.indels.ptato.vcf") == key("del")
+info(iv)$GNOMAD_COMMON <- IntegerList(lapply(gk, function(x) if (x) 1L else integer()))
+writeVcf(iv, "CELL_1.indels.known.ptato.vcf")
+check_ok(run_script("ptatoIndelFilter.R", c("CELL_1.indels.known.ptato.vcf", "filtered_known.vcf", "GNOMAD_COMMON")),
+         "ptatoIndelFilter.R (known variants)")
+stopifnot(identical(sort(vcf_keys("filtered_known.vcf")), sort(key(c("t_ins4", "no_ctx", "big_del")))))
+stopifnot(grepl("^\"?1 ", meta(header(readVcf("filtered_known.vcf")))$PTATO_KnownVariantExcluded$Value))
+
 # a cell without indels (empty context bed too): header only through both steps
 empty <- write_vcf("EMPTY.indels.vcf", character(), integer(), character(), character(), "", character())
 invisible(file.create("empty.bed"))

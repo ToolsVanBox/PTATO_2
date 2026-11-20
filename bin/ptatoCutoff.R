@@ -4,6 +4,11 @@
 
 library(VariantAnnotation)
 library(MutationalPatterns)
+.getSourceDir <- function() {
+  cmdArgs <- commandArgs(trailingOnly=FALSE)
+  dirname(gsub("--file=", "", cmdArgs[grep("--file=", cmdArgs)]))
+}
+source(file.path(.getSourceDir(), "functions", "known_variant.R"))
 
 # Get arguments
 args = commandArgs(trailingOnly=TRUE)
@@ -20,12 +25,20 @@ noise_sd <- if (length(args) >= 7) as.numeric(args[7]) else 0.005
 # are the Walker 2.x scale (1000 / 1); Walker 3.x scores on another scale (about 3 per concordant fragment).
 true_ws <- if (length(args) >= 8) as.numeric(args[8]) else 1000
 false_ws <- if (length(args) >= 9) as.numeric(args[9]) else 1
+# known population variants (thresholds.ini [PTATO] known_variant_info, e.g. GNOMAD_COMMON; optional): left out of the
+# calibration (germline leakage would otherwise count as Walker-supported, true calls)
+known_key <- if (length(args) >= 10) args[10] else ""
 
 library( ref_genome, character.only = TRUE )
 genome <- gsub(ref_genome, pattern = ".*\\.", replacement = "") # assuming the ref_genome is BSgenome object (eg BSgenome.Hsapiens.UCSC.hg38)
 
 ptato_vcf <- readVcf( ptato_vcf_fname, genome = genome)
 walker_vcf <- readVcf( walker_vcf_fname, genome = genome)
+known <- known_variant(ptato_vcf, known_key)
+if (any(known)) {
+  message("Left out of the cutoff calibration: ", sum(known), " known population variants (INFO/", known_key, ")")
+  ptato_vcf <- ptato_vcf[!known, ]
+}
 
 ptato_gr <- granges(ptato_vcf)
 

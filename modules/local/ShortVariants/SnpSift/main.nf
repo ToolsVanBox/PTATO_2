@@ -48,10 +48,18 @@ process SnpSift {
     VAF_STRING="\${VAF_ARRAY[*]}"
     vaf=\${VAF_STRING// / & }
 
+    # Germline hets (het in the normal): (a) known population SNPs - INFO/GNOMAD_COMMON from the gnomAD annotation step
+    # (replaces the dbSNP rsID rule; ASAP writes no rsIDs, so that rule selected nothing) - or (b) normal VAF > 0.3 and
+    # called in (almost) every sample. Without the marker (gnomad_annotation = false) only (b) applies.
+    # (zcat || true): grep -q stops early, zcat gets SIGPIPE, which pipefail would turn into 'not found'
+    if (zcat ${vcf_gz} || true) | grep -m1 -q '^##INFO=<ID=GNOMAD_COMMON,'; then
+        KNOWN="( (exists GNOMAD_COMMON) & (GNOMAD_COMMON[0] = 1) & \${isHet} ) | "
+    else
+        KNOWN=""
+    fi
     zcat ${vcf_gz} | \
     SnpSift filter \
-    "( (exists ID) & (ID =~ 'rs') & \${isHet} ) | \
-    ( \${vaf} & \${isHet} & (countVariant() >= \${N}) ) \
+    "\${KNOWN}( \${vaf} & \${isHet} & (countVariant() >= \${N}) ) \
     ${args} \
     " > ${sample_id}.germline.vcf
     """

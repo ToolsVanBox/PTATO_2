@@ -29,6 +29,16 @@ def scan(path):
     return meta, recs
 
 
+def known_excluded(meta):
+    for m in meta:
+        if m.startswith('##PTATO_KnownVariantExcluded='):
+            try:
+                return int(m.split('=', 1)[1].strip('"').split()[0])
+            except ValueError:
+                return 0
+    return 0
+
+
 def is_snv(cols):
     return len(cols[3]) == 1 and all(len(a) == 1 for a in cols[4].split(','))
 
@@ -40,10 +50,13 @@ def main():
         p.add_argument(opt, required=True)
     p.add_argument('--out', required=True)
     a = p.parse_args()
+    # pass_*_known_excluded: known population variants (e.g. gnomAD common alleles) that would have passed but are not
+    # PASS - an estimate of germline leakage (##PTATO_KnownVariantExcluded in the filtered VCFs; 0 if absent)
     cols = ['cell', 'smurf_snv', 'smurf_indel', 'cutoff', 'cutoff_walker', 'cutoff_cossim', 'cutoff_used',
-            'pass_snv', 'pass_snv_walker_contradicted', 'pass_indel']
+            'pass_snv', 'pass_snv_walker_contradicted', 'pass_snv_known_excluded', 'pass_indel',
+            'pass_indel_known_excluded']
     rows, totals = [], dict.fromkeys(['smurf_snv', 'smurf_indel', 'pass_snv', 'pass_snv_walker_contradicted',
-                                      'pass_indel'], 0)
+                                      'pass_snv_known_excluded', 'pass_indel', 'pass_indel_known_excluded'], 0)
     lists = [x.split(',') for x in (a.samples, a.smurf, a.snv, a.cutoff, a.indel)]
     if len({len(x) for x in lists}) != 1:
         raise SystemExit('ptato_summary.py: the five lists differ in length')
@@ -52,7 +65,7 @@ def main():
         cell = sample_id[len(a.run) + 1:] if sample_id.startswith(a.run + '_') else sample_id
         _, smurf = scan(smurf_vcf)
         snv_meta, snv = scan(snv_vcf)
-        _, indel = scan(indel_vcf)
+        indel_meta, indel = scan(indel_vcf)
         with open(cutoff_txt) as fh:
             parts = (fh.read().split() + ['NA', 'NA', 'NA'])[:3]
         used = next((m.split('=', 1)[1].strip('"').split()[0] for m in snv_meta if m.startswith('##PTAprobCutoff=')), 'NA')
@@ -61,7 +74,8 @@ def main():
              'cutoff': parts[0], 'cutoff_walker': parts[1], 'cutoff_cossim': parts[2], 'cutoff_used': used,
              'pass_snv': len(snv),
              'pass_snv_walker_contradicted': sum(1 for c in snv if 'WalkerContradicted' in c[7].split(';')),
-             'pass_indel': len(indel)}
+             'pass_snv_known_excluded': known_excluded(snv_meta),
+             'pass_indel': len(indel), 'pass_indel_known_excluded': known_excluded(indel_meta)}
         for k in totals:
             totals[k] += r[k]
         rows.append(r)

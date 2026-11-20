@@ -9,6 +9,25 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### Known population variants: flag, not filter; germline hets from gnomAD instead of dbSNP (2026-11-20)
+- **gnomAD annotation moved first** (on the batch VCF); both branches use `INFO/GNOMAD_COMMON`.
+- **Somatic: flag instead of remove.** SMuRF's `KnownVariant` filter is off (`[SMuRF] known_variant_info =` empty; no
+  SMuRF code change), so common gnomAD alleles stay among the candidates. PTATO (`[PTATO] known_variant_info =
+  GNOMAD_COMMON`, `bin/functions/known_variant.R`): left out of the cutoff calibration (`ptatoCutoff.R`) and of
+  Walker's QC classes / burden (`--known-info`), never PASS (`ptatoFilter.R`, `ptatoIndelFilter.R`), and counted:
+  `##PTATO_KnownVariantExcluded` in the filtered VCFs, summary columns `pass_snv_known_excluded` /
+  `pass_indel_known_excluded` (calls that would have passed: an estimate of germline leakage), INFO/KNOWN in the
+  donor VCF. Results: PASS calls unchanged in principle (they were removed in SMuRF before); the calibration sees the
+  same candidates; leakage becomes measurable. Tests: cutoff (known records left out = same cutoff as without them),
+  SNV filter, indel filter; Walker `test_known_variants`.
+- **Germline hets (SnpSift): known population SNPs = het in the normal + `GNOMAD_COMMON`**, replacing the dbSNP rsID
+  rule. ASAP writes no rsIDs, so that rule selected nothing and the germline set rested on "called in (almost) every
+  sample", biased towards regions covered in all cells. Results: changed (more germline hets -> phasing, AB tables,
+  Walker's gHets); closer to the v1 setup (dbSNP hets) the random forest was trained with. To be measured in the test
+  run. Without the annotation (`gnomad_annotation = false`) only the all-samples rule applies (warning).
+- Note (SMuRF history): SMuRF v3 never applied its population-frequency filter - the production ini spells the key
+  `know_variant_flag_values`, while the code reads `known_variant_flag_values` (documented in SMuRF 4, `SMuRF.py:355`).
+
 ### Indel exclude list: the full Middelkamp et al. list (2026-11-20)
 - **The exclude list in use was not the published one.** `PTA_Indel_ExcludeIndellist_normNoGTrenamed.vcf.gz`
   (227,223 records, 213,665 positions; identical to the file in the PTATO v1 GitHub repository, md5 ed705469...) is a

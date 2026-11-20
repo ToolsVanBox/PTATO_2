@@ -65,6 +65,16 @@ stopifnot(identical(w$tok, a$tok))
 n <- cutoff(scored, extra = c("25", "0.005", "5000", "1"))
 stopifnot(is.na(n$num[2]), n$num[1] == n$num[3])
 
+# known population variants (10th argument): left out of the calibration = the same result as without those records
+kn <- seq_along(pos) %% 7 == 0
+scored_k <- write_vcf("CELL_1.known.snvs.ptato.vcf", chrom, pos, ref, alt, "GT:PTAprob", paste0("0/1:", ptaprob),
+                      c(ptaprob_header, gnomad_header), info = ifelse(kn, "GNOMAD_COMMON=1", "."))
+scored_wo <- write_vcf("CELL_1.without.snvs.ptato.vcf", chrom[!kn], pos[!kn], ref[!kn], alt[!kn], "GT:PTAprob",
+                       paste0("0/1:", ptaprob[!kn]), ptaprob_header)
+k1 <- cutoff(scored_k, extra = c("25", "0.005", "1000", "1", "GNOMAD_COMMON"), table = "table_k.txt")
+k0 <- cutoff(scored_wo, extra = c("25", "0.005", "1000", "1"), table = "table_wo.txt")
+stopifnot(identical(k1$tok, k0$tok), any(grepl("Left out of the cutoff calibration", k1$err)))
+
 # Walker precision below the threshold: the cosine half alone (B1: compared as a number)
 p <- cutoff(scored, prec = "1.01")
 stopifnot(p$num[1] == p$num[3], p$num[2] == a$num[2])

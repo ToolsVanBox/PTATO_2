@@ -14,8 +14,10 @@ process ptatoIndelFilter {
     tuple( val(donor_id), val(sample_id), path("${sample_id}.indels.ptato.filtered.vcf"), emit: ptatofilter_out)
 
   script:
+    // ext.args: the INFO key of known population variants (thresholds.ini [PTATO] known_variant_info)
+    def args = task.ext.args ?: ''
     """
-    ptatoIndelFilter.R ${vcf} ${sample_id}.indels.ptato.filtered.vcf
+    ptatoIndelFilter.R ${vcf} ${sample_id}.indels.ptato.filtered.vcf ${args}
     """
 
   stub:

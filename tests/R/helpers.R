@@ -6,7 +6,8 @@ work_dir <- tempfile("ptato_rtest"); dir.create(work_dir); setwd(work_dir)
 
 # Writes a one-sample VCF (bgzipped + tabix index, as the pipeline passes them) and returns the .vcf.gz path.
 # fmt: FORMAT keys (e.g. "GT:PTAprob"); values: one FORMAT string per record; header: extra ## lines.
-write_vcf <- function(name, chrom, pos, ref, alt, fmt, values, header = character(), sample = "CELL_1") {
+# info: INFO column per record (default ".")
+write_vcf <- function(name, chrom, pos, ref, alt, fmt, values, header = character(), sample = "CELL_1", info = ".") {
   chroms <- unique(chrom)
   # real VCFs (GATK/SMuRF) always carry contig lines, also without records
   lines <- c("##fileformat=VCFv4.2",
@@ -16,7 +17,7 @@ write_vcf <- function(name, chrom, pos, ref, alt, fmt, values, header = characte
              paste(c("#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", sample), collapse = "\t"))
   if (length(pos) > 0) {
     o <- order(match(chrom, chroms), pos)
-    lines <- c(lines, paste(chrom, pos, ".", ref, alt, "100", "PASS", ".", fmt, values, sep = "\t")[o])
+    lines <- c(lines, paste(chrom, pos, ".", ref, alt, "100", "PASS", info, fmt, values, sep = "\t")[o])
   }
   txt <- file.path(work_dir, name)
   writeLines(lines, txt)
@@ -26,6 +27,7 @@ write_vcf <- function(name, chrom, pos, ref, alt, fmt, values, header = characte
   gz
 }
 ptaprob_header <- '##FORMAT=<ID=PTAprob,Number=3,Type=Float,Description="PTA probability values">'
+gnomad_header <- '##INFO=<ID=GNOMAD_COMMON,Number=A,Type=Integer,Description="Common gnomAD allele">'
 ws_header <- '##FORMAT=<ID=WS,Number=1,Type=Integer,Description="Walker score">'
 
 # Runs bin/<script> with Rscript; returns stdout lines, stderr lines and the exit status.

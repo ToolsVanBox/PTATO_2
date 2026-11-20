@@ -48,6 +48,21 @@ stopifnot(grepl("WS < 15", info(header(f15))["WalkerContradicted", "Description"
 f1 <- run_filter("0.4 0.38 0.42", "filtered_ws1.vcf", extra = "1")
 stopifnot(identical(vcf_keys("filtered_ws1.vcf")[info(f1)$WalkerContradicted], key("contra")))
 
+# known population variants (INFO/GNOMAD_COMMON = 1, 6th argument): never PASS, counted in the header
+known <- c("pass", "contra")
+scored_k <- write_vcf("CELL_1.known.snvs.ptato.vcf", rep("chr1", length(v)), pos, "C", "T", "GT:PTAprob",
+                      paste0("0/1:", vapply(v, `[[`, "", 2)), c(ptaprob_header, gnomad_header),
+                      info = ifelse(names(v) %in% known, "GNOMAD_COMMON=1", "."))
+cut_k <- file.path(work_dir, "known.cutoff.txt"); writeLines("0.4 0.38 0.42", cut_k)
+check_ok(run_script("ptatoFilter.R", c(scored_k, walker, cut_k, "filtered_known.vcf", "1", "GNOMAD_COMMON")),
+         "ptatoFilter.R (known variants)")
+fk <- readVcf("filtered_known.vcf")
+stopifnot(identical(sort(vcf_keys("filtered_known.vcf")), sort(setdiff(want, key(known)))))
+stopifnot(grepl("^\"?2 ", meta(header(fk))$PTATO_KnownVariantExcluded$Value))
+# without the key: the INFO field is ignored (as before)
+check_ok(run_script("ptatoFilter.R", c(scored_k, walker, cut_k, "filtered_known0.vcf", "1")), "ptatoFilter.R (no key)")
+stopifnot(identical(sort(vcf_keys("filtered_known0.vcf")), sort(want)))
+
 # no usable cutoff (NA) -> 0.5
 invisible(run_filter("NA NA NA", "filtered_na.vcf"))
 stopifnot(identical(sort(vcf_keys("filtered_na.vcf")), sort(c(want, key("between")))))
