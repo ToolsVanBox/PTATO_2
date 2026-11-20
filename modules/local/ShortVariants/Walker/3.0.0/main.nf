@@ -3,6 +3,7 @@
 //   phased_vcfs / phased_tbis: SHAPEIT's per-chromosome phased VCFs (QC only: read-based vs statistical phase;
 //                              params.walker_phased_qc); an empty list = not used
 //   fasta / fai:               reference for the 96-channel profiles in the QC report
+//   signatures:                reference 96-channel signatures for the QC report ([] = none)
 //   normal_ids:                the normal sample(s) of the batch; with params.walker_ghet_from_normal the gHets are
 //                              the sites het in the normal (not in the cell's own genotype), and the normal's phased
 //                              genotypes join the read-backed haplotype blocks
@@ -21,6 +22,7 @@ process walker {
     path(fasta)
     path(fai)
     val(normal_ids)
+    path(signatures)
 
   output:
     tuple( val(donor_id), val(sample_id), path("${sample_id}.walker.vcf"), path("${sample_id}.walker.bed"), path("${sample_id}.walker.txt"), emit: walker_out)
@@ -34,6 +36,8 @@ process walker {
     def args = task.ext.args ?: ''
     def normal = [ normal_ids ].flatten().findAll { n -> n }
     def ghet = params.walker_ghet_from_normal.toString().toBoolean() && normal ? "--ghet-sample ${normal[0]}" : ''
+    def sigs = [ signatures ].flatten().findAll { f -> f }
+    def sig = sigs ? "--signatures ${sigs[0]}" : ''
     """
     python /walker/walker.py \\
     -g ${germline_vcf} \\
@@ -43,6 +47,7 @@ process walker {
     -o ${sample_id} \\
     ${ghet} \\
     --reference ${fasta} \\
+    ${sig} \\
     ${phased} \\
     -f vcf -f bed -f txt -f pdf \\
     ${args}

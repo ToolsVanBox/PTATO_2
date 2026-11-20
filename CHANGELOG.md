@@ -33,6 +33,10 @@ How to keep this file: add an entry with every change that is merged; say "Resul
   the cell and were lost. The normal's phased genotypes join Walker's read-backed haplotype blocks. Results: changed
   (more candidates scored); to be measured in the test run.
 - Walker pools the linked-read evidence per haplotype block (read-backed phase; SHAPEIT joins blocks no read connects).
+- Walker 3.0.0 scores only the mutated haplotype's fragments (LiRA's logic); WS gives less support than the 2.x / draft
+  model, which counted the other haplotype's REF reads.
+- Walker QC compares the Walker classes with proposed PTA artefact signatures (`params.walker_signatures`, resource
+  `resources/hg38/signatures/extra_signatures.tsv`; optional; `[Walker] signatures_exclude = SBSblood`).
 - Walker's LiRA-style mutation-rate estimate is on (`[Walker] burden = True`): an independent, linked-read-based burden
   per cell in the QC report, to compare with ASAP's burden (not a replacement; it excludes losses before Walker).
 

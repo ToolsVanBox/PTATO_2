@@ -201,7 +201,13 @@ workflow ShortVariants {
                 [ donor_id, germline_sample_id, germline_vcf, germline_tbi, [ cell ], [ bam ], [ bai ], sample_id, somatic_vcf, somatic_tbi ]
             }
             .combine( ch_walker_phased, by: 0 )
-        walker( input_walker, fasta, fai, ch_normal_id )
+        // reference signatures for the Walker QC report (optional resource)
+        def sig_file = params.walker_signatures ? file(params.walker_signatures) : null
+        if ( sig_file && !sig_file.exists() ) {
+            log.warn "Walker QC: signatures file ${params.walker_signatures} not found - the signature page is skipped"
+            sig_file = null
+        }
+        walker( input_walker, fasta, fai, ch_normal_id, sig_file ?: [] )
         walker_bgziptabix( toNfcore( walker.out.walker_out
             .map{ donor_id, sample_id, walker_vcf, _walker_bed, _walker_txt ->
                 [ donor_id, sample_id, walker_vcf ]
