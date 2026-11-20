@@ -6,7 +6,7 @@ process excludeIndels {
         params.artifact_registry_path + '/' + params.containers.ptato_r }"
         
   input:
-    tuple( val(donor_id), val(sample_id), path(indels_vcf), path(indels_tbi), path(context_bed), path(exclude_vcf) )
+    tuple( val(donor_id), val(sample_id), path(indels_vcf), path(indels_tbi), path(context_bed), path(exclude_list), path(exclude_index) )
 
   output:
   tuple( val(donor_id), val(sample_id), path("${sample_id}.indels.ptato.vcf"), emit: ptato_vcf )
@@ -14,7 +14,7 @@ process excludeIndels {
 
   script:
     """
-    excludeIndels.R ${indels_vcf} ${context_bed} ${exclude_vcf} ${sample_id}.indels.ptato.vcf
+    excludeIndels.R ${indels_vcf} ${context_bed} ${exclude_list} ${sample_id}.indels.ptato.vcf
     """
   stub:
     """

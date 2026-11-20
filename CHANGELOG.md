@@ -9,6 +9,20 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### Indel exclude list: the full Middelkamp et al. list (2026-11-20)
+- **The exclude list in use was not the published one.** `PTA_Indel_ExcludeIndellist_normNoGTrenamed.vcf.gz`
+  (227,223 records, 213,665 positions; identical to the file in the PTATO v1 GitHub repository, md5 ed705469...) is a
+  different, smaller build (2022-02-16, from SMuRF-filtered indel calls of a set of PTA projects). The recovered list
+  of the publication, `PTA_Indel_ExcludeList_Middelkamp.vcf`, has 5,267,416 records at 2,984,613 positions (every record
+  in >= 2 individuals; 97% of the old positions are among them).
+- PTATO matches the exclude list on **CHROM:POS only**, so it now uses a position BED:
+  `resources/hg38/indels/excludeindellist/PTA_Indel_ExcludeList_positions_Middelkamp.bed.gz` (+ `.tbi`; md5
+  cfa87c90...), built with `tools/excludelist_to_bed.py` (all records kept, incl. 73,589 SNV and 117,612 '*' records;
+  BED 0-based). `excludeIndels.R` queries the BED only at the candidate positions (tabix; ~0.4 s per 5,000 positions)
+  instead of loading the list; a VCF still works. Summary: `docs/PTA_Indel_ExcludeList_Middelkamp_summary.pdf`.
+- Results: **changed** - ~14x more excluded positions, so more candidate indels get PTAprob 1 (FAIL); to be measured
+  in the test run. Test: `tests/R/test_indels.R` (BED and VCF give identical PTAprob).
+
 ### Phasing: SHAPEIT5, reproducible (2026-11-20; branch `dev/ptato-2.0-takeover`)
 - **SHAPEIT4 4.2.2 -> SHAPEIT5 5.1.1 `phase_common`** (`params.shapeit_tool = 'shapeit5'`; module
   `modules/local/ShortVariants/ShapeIt_5_1_1/`, based on the nf-core `shapeit5/phasecommon` module and its Seqera Wave

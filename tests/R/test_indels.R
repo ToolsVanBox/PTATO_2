@@ -38,6 +38,21 @@ stopifnot(all(prob[one, ] == 1), all(prob[setdiff(rownames(prob), one), ] == 0))
 check_ok(run_script("ptatoIndelFilter.R", c("CELL_1.indels.ptato.vcf", "filtered.vcf")), "ptatoIndelFilter.R")
 stopifnot(identical(sort(vcf_keys("filtered.vcf")), sort(key(c("t_ins4", "del", "no_ctx", "big_del")))))
 
+# the same with the exclude list as a tabix-indexed position BED (as PTA_Indel_ExcludeList_positions_Middelkamp.bed.gz):
+# chr1:1000 listed, plus positions without a candidate and a contig the candidates do not have
+bed_txt <- file.path(work_dir, "exclude_positions.bed")
+writeLines(c("chr1\t500\t501", "chr1\t999\t1000", "chr1\t5000\t5001", "chrUn_decoy\t10\t11"), bed_txt)
+bed_gz <- Rsamtools::bgzip(bed_txt, paste0(bed_txt, ".gz"), overwrite = TRUE)
+Rsamtools::indexTabix(bed_gz, format = "bed")
+check_ok(run_script("excludeIndels.R", c(indels, "context.bed", bed_gz, "CELL_1.indels.bed.ptato.vcf")),
+         "excludeIndels.R (BED exclude list)")
+prob_bed <- geno(readVcf("CELL_1.indels.bed.ptato.vcf"))$PTAprob[, 1, , drop = TRUE]
+rownames(prob_bed) <- vcf_keys("CELL_1.indels.bed.ptato.vcf")
+stopifnot(identical(prob_bed, prob))
+check_ok(run_script("excludeIndels.R", c(empty <- write_vcf("EMPTY0.indels.vcf", character(), integer(), character(),
+                                                             character(), "", character()), "context.bed", bed_gz,
+                                          "EMPTY0.indels.ptato.vcf")), "excludeIndels.R (BED, no indels)")
+
 # a cell without indels (empty context bed too): header only through both steps
 empty <- write_vcf("EMPTY.indels.vcf", character(), integer(), character(), character(), "", character())
 invisible(file.create("empty.bed"))

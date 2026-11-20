@@ -269,7 +269,9 @@ workflow ShortVariants {
 
         // indels 
         // checked at start-up (on GCP a missing file only failed later, as a Docker mount error with exit 126)
-        excludeindellist = channel.value( file( params.indels.excludeindellist, checkIfExists: true ) )
+        // indel exclude list (matched on CHROM:POS) + its tabix index: BED (.bed.gz) or VCF
+        excludeindellist = channel.value( [ file( params.indels.excludeindellist, checkIfExists: true ),
+                                            file( "${params.indels.excludeindellist}.tbi", checkIfExists: true ) ] )
         somatic_indel_vcfs = SplitVcfs.out
             .map{
                 donor_id, sample_id, _snv_vcf, _snv_tbi, indel_vcf, indel_tbi ->
