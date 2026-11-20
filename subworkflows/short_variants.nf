@@ -201,7 +201,7 @@ workflow ShortVariants {
                 [ donor_id, germline_sample_id, germline_vcf, germline_tbi, [ cell ], [ bam ], [ bai ], sample_id, somatic_vcf, somatic_tbi ]
             }
             .combine( ch_walker_phased, by: 0 )
-        walker( input_walker, fasta, fai )
+        walker( input_walker, fasta, fai, ch_normal_id )
         walker_bgziptabix( toNfcore( walker.out.walker_out
             .map{ donor_id, sample_id, walker_vcf, _walker_bed, _walker_txt ->
                 [ donor_id, sample_id, walker_vcf ]

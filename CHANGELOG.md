@@ -28,6 +28,11 @@ How to keep this file: add an entry with every change that is merged; say "Resul
   unreachable supported threshold -> cosine half only) and `test_ptato_filter.R` (threshold 15 flags WS 10).
 - Published: `QC/walker/<cell>/<run>.<cell>.walker.qc.{pdf,tsv}` (always); the gHet pair table and the burden table
   with the intermediate Walker files.
+- **gHets defined by the normal** (`params.walker_ghet_from_normal = true`, decided 2026-11-20): Walker uses the germline
+  SNVs het in the normal, not only those het in the cell's own genotype; at 10-12x many true hets are genotyped hom in
+  the cell and were lost. The normal's phased genotypes join Walker's read-backed haplotype blocks. Results: changed
+  (more candidates scored); to be measured in the test run.
+- Walker pools the linked-read evidence per haplotype block (read-backed phase; SHAPEIT joins blocks no read connects).
 - Walker's LiRA-style mutation-rate estimate is on (`[Walker] burden = True`): an independent, linked-read-based burden
   per cell in the QC report, to compare with ASAP's burden (not a replacement; it excludes losses before Walker).
 
