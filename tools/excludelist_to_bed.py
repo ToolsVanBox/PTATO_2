@@ -3,13 +3,13 @@
 Indel exclude list (Middelkamp et al. 2023) -> position BED for PTATO, plus a PDF summary.
 
     python3 tools/excludelist_to_bed.py PTA_Indel_ExcludeList_Middelkamp.vcf \\
-        [--previous PTA_Indel_ExcludeIndellist_normNoGTrenamed.vcf.gz] [--outdir DIR]
+        [--outdir DIR]
 
 Writes in --outdir (default: next to the VCF):
     PTA_Indel_ExcludeList_positions_Middelkamp.bed.gz (+ .tbi)  unique CHROM:POS of every record (all record types are
                                                                kept, incl. SNV / '*' records), 0-based start = POS-1
     PTA_Indel_ExcludeList_Middelkamp_summary.pdf               tables: records, positions, types, sizes, contigs,
-                                                               sample/individual counts, comparison with --previous
+                                                               sample/individual counts
 PTATO matches the exclude list on CHROM:POS only (bin/excludeIndels.R), so the BED is equivalent to the VCF.
 Needs bgzip and tabix on the PATH; the PDF needs matplotlib.
 """
@@ -121,41 +121,46 @@ def write_bed(positions, contig_order, out):
     return h.hexdigest(), len(positions)
 
 
-def previous_positions(path):
-    out = set()
-    with opener(path) as f:
-        for line in f:
-            if line[0] != '#':
-                c, p = line.split('\t', 2)[:2]
-                out.add((c, int(p)))
-    return out
-
-
-def pdf(path, vcf, s, bed_md5, bed_lines, prev, prev_path):
+def pdf(path, vcf, s, bed_md5, bed_lines):
     os.environ.setdefault('MPLCONFIGDIR', os.path.join(os.environ.get('TMPDIR', '/tmp'), 'mpl_excl'))
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     from matplotlib.backends.backend_pdf import PdfPages
 
+    import textwrap
+    page_w = 0.84                     # table width as a fraction of the page
+    chars_full = 118                  # characters of 8-pt text across the full table width (A4)
+    line_h = 0.0155                   # height of one text line (fraction of the page)
+
     def table_page(pdf_, title, blocks, note=None):
         fig = plt.figure(figsize=(8.27, 11.69))
         fig.suptitle(title, fontsize=13, y=0.97)
         y = 0.92
         for head, rows, cols in blocks:
-            h = 0.022 * (len(rows) + 1)
-            ax = fig.add_axes([0.08, y - h - 0.03, 0.84, h])
+            ncol = len(cols)
+            widths = [0.34, 0.66] if ncol == 2 else [1.0 / ncol] * ncol
+            wrap_at = [max(8, int(chars_full * w) - 3) for w in widths]
+            table = [list(cols)] + [list(r) for r in rows]
+            wrapped = [['\n'.join(textwrap.wrap(str(v), wrap_at[j])) or '' for j, v in enumerate(r)] for r in table]
+            nlines = [max(c.count('\n') + 1 for c in r) for r in wrapped]
+            h = line_h * sum(n + 0.6 for n in nlines)
+            ax = fig.add_axes([0.08, y - h - 0.03, page_w, h])
             ax.axis('off')
             ax.set_title(head, fontsize=10, loc='left')
-            tb = ax.table(cellText=rows, colLabels=cols, loc='upper left', cellLoc='left', bbox=[0, 0, 1, 1])
+            tb = ax.table(cellText=wrapped[1:], colLabels=wrapped[0], colWidths=widths, loc='upper left',
+                          cellLoc='left', bbox=[0, 0, 1, 1])
             tb.auto_set_font_size(False)
             tb.set_fontsize(8)
+            total = sum(n + 0.6 for n in nlines)
             for (r, _), cell in tb.get_celld().items():
+                cell.set_height((nlines[r] + 0.6) / total)
+                cell.PAD = 0.02
                 if r == 0:
                     cell.set_facecolor('#e8e8e8')
             y -= h + 0.07
         if note:
-            fig.text(0.08, max(y, 0.04), note, fontsize=7.5, va='top', wrap=True)
+            fig.text(0.08, max(y, 0.04), '\n'.join(textwrap.wrap(note, 125)), fontsize=7.5, va='top')
         pdf_.savefig(fig)
         plt.close(fig)
 
@@ -175,7 +180,8 @@ def pdf(path, vcf, s, bed_md5, bed_lines, prev, prev_path):
             ['Output', BED_NAME],
             ['BED lines (= unique positions)', '{:,}'.format(bed_lines)],
             ['BED md5', bed_md5],
-            ['PTATO matching', 'CHROM:POS only (excludeIndels.R): PTAprob 1'],
+            ['PTATO matching', 'CHROM:POS only (bin/excludeIndels.R); a candidate indel at a listed position gets '
+                               'PTAprob 1'],
         ]
         types = [[t, '{:,}'.format(v), pct(v, n)] for t, v in s['types'].most_common()]
         table_page(p, 'PTA indel exclude list (Middelkamp et al. 2023) - summary', [
@@ -204,42 +210,18 @@ def pdf(path, vcf, s, bed_md5, bed_lines, prev, prev_path):
         note = '"other contigs": decoy and unplaced sequences (e.g. Un_KN707896v1_decoy); harmless for PTATO.'
         table_page(p, 'Records and positions per chromosome', blocks, note=note)
 
-        if prev is not None:
-            shared, only_prev, only_new = prev['shared'], prev['only_prev'], prev['only_new']
-            rows = [['Positions in the previous list', '{:,}'.format(shared + only_prev)],
-                    ['Positions in the Middelkamp list', '{:,}'.format(shared + only_new)],
-                    ['Shared', '{:,}'.format(shared)],
-                    ['Only in the previous list', '{:,}'.format(only_prev)],
-                    ['Only in the Middelkamp list', '{:,}'.format(only_new)],
-                    ['Ratio Middelkamp / previous positions', '%.1f' % ((shared + only_new) / (shared + only_prev))]]
-            table_page(p, 'Comparison with the list used until 2026-11-20', [
-                ('Previous: ' + os.path.basename(prev_path), rows, ['Item', 'Value'])],
-                note='The previous file (227,223 records, also shipped in the PTATO v1 GitHub repository) was built '
-                     '2022-02-16 from SMuRF-filtered indel calls of a set of PTA projects (bcftools concat, norm '
-                     '-m-any, view -G). It is a different, much smaller build, not a truncated copy of this list. '
-                     'Switching to the Middelkamp list increases the number of excluded positions accordingly; '
-                     'indel results change.')
-
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('vcf')
-    ap.add_argument('--previous', default=None, help='previous exclude list (VCF) for the comparison table')
     ap.add_argument('--outdir', default=None)
     a = ap.parse_args()
     outdir = a.outdir or os.path.dirname(os.path.abspath(a.vcf))
     s, positions, contig_order = scan(a.vcf)
     bed = os.path.join(outdir, BED_NAME)
     bed_md5, bed_lines = write_bed(positions, contig_order, bed)
-    prev = None
-    if a.previous:
-        pp = previous_positions(a.previous)
-        ps = set(positions)
-        prev = {'shared': len(pp & ps), 'only_prev': len(pp - ps), 'only_new': len(ps - pp)}
-    pdf(os.path.join(outdir, PDF_NAME), a.vcf, s, bed_md5, bed_lines, prev, a.previous)
+    pdf(os.path.join(outdir, PDF_NAME), a.vcf, s, bed_md5, bed_lines)
     print('records %d, unique positions %d, BED lines %d, md5 %s' % (s['records'], s['positions'], bed_lines, bed_md5))
-    if prev:
-        print('comparison with previous:', prev)
     return 0
 
 
