@@ -1,8 +1,22 @@
 #!/usr/bin/env Rscript
 library(randomForest)
 library(VariantAnnotation)
+.getSourceDir <- function() {
+  cmdArgs <- commandArgs(trailingOnly=FALSE)
+  dirname(gsub("--file=", "", cmdArgs[grep("--file=", cmdArgs)]))
+}
+source(file.path(.getSourceDir(), "functions", "homopolymer.R"))
 
+#   test_randomforest.R <rf.rds> <rf_table.rds> <somatic.vcf> <out.vcf> [<BSgenome> <sbs57_min_homopolymer>]
+# with the BSgenome (params.ref_genome): INFO/HOMOPOLYMER_LEN and INFO/SBS57_CANDIDATE on every SNV (functions/homopolymer.R)
 args <- commandArgs(trailingOnly = TRUE)
+ref_genome <- if (length(args) >= 5 && nzchar(args[5]) && args[5] != "-") args[5] else ""
+sbs57_min <- if (length(args) >= 6) as.integer(args[6]) else 10L
+add_hp <- function(v) {
+    if (!nzchar(ref_genome)) return(v)
+    suppressMessages(library(ref_genome, character.only = TRUE))
+    add_homopolymer_info(v, BSgenome::getBSgenome(ref_genome), sbs57_min)
+}
 
 rf <- readRDS( args[1] )
 test.data <- readRDS( args[2] )
@@ -19,6 +33,7 @@ if (!nrow(test.data) & !length(myvcf)){
     rownames(infoheader) <- c(rownames(info(header(myvcf))),"PTAprob")
     info(header(myvcf)) <- infoheader
     info(myvcf)$PTAprob <- numeric()
+    myvcf <- add_hp(myvcf)
 
     outvcf <- file(out_file, open="a")
     writeVcf(myvcf, outvcf)
@@ -62,6 +77,7 @@ if (!nrow(test.data) & !length(myvcf)){
     # info(myvcf)$PTAprob <- gr$PTAprob
     geno(header(myvcf))["PTAprob",] = list("3","Float","PTA probability values")
     geno(myvcf)$PTAprob <- matrix(PTAprob,ncol=1)
+    myvcf <- add_hp(myvcf)
 
     outvcf <- file(out_file, open="a")
     writeVcf(myvcf, outvcf)

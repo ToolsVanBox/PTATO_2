@@ -9,6 +9,38 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### Exclude-list flags, left-aligned matching, GATK panel of normals (2026-11-27)
+- **New step on the batch VCF (after gnomAD): `ANNOTATE_EXCLUDE_LISTS` / `bin/annotate_exclude_lists.sh`.** Every
+  record is split into its ALT alleles and left-aligned against the reference (`bcftools norm -f -m -any`), then
+  matched; a hit sets a record-level INFO flag (SMuRF passes only biallelic records on, so for a candidate the record
+  is the allele):
+  - `MIDDELKAMP_RECURRENT_INDEL`: indel position in `PTA_Indel_ExcludeList_positions_Middelkamp_v2.bed.gz` (new: indel
+    alleles only, left-aligned, 2,977,382 positions; v1 also held 4,401 positions of SNV records and ~2,830 of '*'
+    records; `tools/excludelist_to_bed.py --v2`).
+  - `CRITICAL_MASS_RECURRENT_INDEL`: indel position in `PTA_Indel_ExcludeList_nonexonic_criticalMass_v1.bed.gz`
+    (26,897 positions, in >= 2 individuals, outside exons; 1,972 not in Middelkamp).
+  - `GATK_1000G_PON`: GATK's 1000G panel of normals - SNV by allele, indel by left-aligned position
+    (`params.gatk_pon`, `params.gatk_pon_annotation = true`).
+  Contig names may differ from the lists by `chr`; a list without autosomes stops the run.
+- **Indels (`excludeIndels.R`):** PTAprob 1 for the two list flags (was: positions looked up in one list file, as
+  written, not left-aligned) and for C/T insertions in 5+ homopolymers, now flagged `PTA_HOMOPOLYMER_INSERTION`. A
+  named list flag missing from the VCF header stops the step.
+- **Fail flags (`[PTATO] fail_info_flags = GATK_1000G_PON`):** never PASS (SNVs and indels), left out of the cutoff
+  calibration; the calls stay in the scored VCFs with the flag. Counted: `##PTATO_FailFlagExcluded`, summary columns
+  `pass_snv_flag_excluded` / `pass_indel_flag_excluded`. The donor VCF copies all four flags per site.
+- **SBS57 candidates (SNVs):** `test_randomforest.R` (+ `bin/functions/homopolymer.R`, BSgenome = `params.ref_genome`)
+  writes `INFO/HOMOPOLYMER_LEN` on every SNV (reference run of the REF base containing it; 1 = none; max 101) and
+  `INFO/SBS57_CANDIDATE` for a T / A substitution in a poly-T / poly-A of >= `[PTATO] sbs57_min_homopolymer` (10).
+  SBS57 (COSMIC: possible sequencing artefact) is 34% T>C/T>G/T>A at TTT. Flag only (still PASS; add it to
+  `fail_info_flags` to fail it); copied to the donor VCF. ~0.54% of chr1 bases are in A/T runs >= 10.
+- **Not done:** no SNV exclude list (criticalMass: 124 recurrent alleles left after gnomAD and cell QC - recurrent PTA
+  SNV artefacts look random).
+- Results: changed - fewer PASS indels (criticalMass list; left-aligned matching) and fewer PASS SNVs / indels (PON);
+  slightly more PASS indels at the ~7k positions dropped from the Middelkamp list. To be measured in the test run.
+  Tests: `tests/tools/test_annotate_exclude_lists.sh` (synthetic contig: right-aligned insertion, padded multi-allelic,
+  `chr`-named lists and panel), R tests indels / filter / cutoff, stub run; the whole Middelkamp VCF annotated as a
+  check (every indel record flagged, no SNV record; 2:44 for 5.27M records).
+
 ### Known population variants: flag, not filter; germline hets from gnomAD instead of dbSNP (2026-11-20)
 - **gnomAD annotation moved first** (on the batch VCF); both branches use `INFO/GNOMAD_COMMON`.
 - **Somatic: flag instead of remove.** SMuRF's `KnownVariant` filter is off (`[SMuRF] known_variant_info =` empty; no

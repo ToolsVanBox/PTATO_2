@@ -17,6 +17,10 @@ contradicted_ws <- if (length(args) >= 5) as.numeric(args[5]) else 1
 # known population variants (e.g. GNOMAD_COMMON; optional): never PASS; the number that would have passed is written
 # to the header (##PTATO_KnownVariantExcluded) - an estimate of germline leakage into the calls
 known_key <- if (length(args) >= 6) args[6] else ""
+if (known_key == "-") known_key <- ""
+# fail flags (thresholds.ini [PTATO] fail_info_flags, e.g. GATK_1000G_PON; optional, comma-separated, "-" = none):
+# never PASS; the number that would have passed is written to the header (##PTATO_FailFlagExcluded)
+fail_flag_keys <- if (length(args) >= 7) args[7] else ""
 
 ptato_vcf <- readVcf( ptato_vcf_fname )
 
@@ -54,8 +58,11 @@ PTAprob_cutoff_conf <- paste(as.numeric(PTAprob_cutoff_values[2]),'-',as.numeric
 
 known <- known_variant(ptato_vcf, known_key)
 known_excluded <- sum(known & !is.na(ptato_gr_df$PTAprob) & ptato_gr_df$PTAprob <= PTAprob_cutoff)
-myfilteredrows <- which(ptato_gr_df$PTAprob <= PTAprob_cutoff & !known)
+would_pass <- !is.na(ptato_gr_df$PTAprob) & ptato_gr_df$PTAprob <= PTAprob_cutoff & !known
+ff <- fail_flags(ptato_vcf, fail_flag_keys, would_pass)
+myfilteredrows <- which(would_pass & !ff$fail)
 ptatofilter_vcf <- ptato_vcf[myfilteredrows,]
+meta(header(ptatofilter_vcf))$PTATO_FailFlagExcluded <- DataFrame("Value" = ff$header, row.names = "PTATO_FailFlagExcluded")
 meta(header(ptatofilter_vcf))$PTATO_KnownVariantExcluded <- DataFrame(
   "Value" = paste0('"', known_excluded, ' (INFO/', known_key, ' >= 1, PTAprob <= cutoff; not PASS)"'),
   row.names = "PTATO_KnownVariantExcluded")

@@ -40,4 +40,37 @@ empty <- write_vcf("EMPTY.snvs.vcf", character(), integer(), character(), charac
 saveRDS(feat[0, ], "empty.rds")
 check_ok(run_script("test_randomforest.R", c("rf.rds", "empty.rds", empty, "empty.ptato.vcf")), "test_randomforest.R (empty)")
 stopifnot(length(vcf_keys("empty.ptato.vcf")) == 0)
+
+# with the BSgenome (5th / 6th argument): INFO/HOMOPOLYMER_LEN and SBS57_CANDIDATE (T / A in a run >= 10).
+# Runs found in hg38 chr1 with Biostrings, independently of bin/functions/homopolymer.R
+suppressMessages(library(BSgenome.Hsapiens.UCSC.hg38))
+g <- BSgenome.Hsapiens.UCSC.hg38
+reg_start <- 2000001L
+reg <- getSeq(g, "chr1", reg_start, reg_start + 999999L)
+runs <- function(base) {               # maximal runs of one base: start (genome) and length
+  r <- reduce(IRanges(start(matchPattern(base, reg)), width = 1))
+  data.frame(start = start(r) + reg_start - 1L, len = width(r))
+}
+rt <- runs("T"); ra <- runs("A"); rc <- runs("C")
+t12 <- rt[rt$len == 12, ][1, ]; a10 <- ra[ra$len == 10, ][1, ]; t5 <- rt[rt$len == 5, ][1, ]; c10 <- rc[rc$len >= 10, ][1, ]
+single <- rt[rt$len == 1, ][1, ]
+hp <- data.frame(pos = c(t12$start + 5L, a10$start, t5$start + 2L, c10$start + 1L, single$start),
+                 ref = c("T", "A", "T", "C", "T"), alt = c("C", "C", "G", "T", "C"),
+                 len = c(12L, 10L, 5L, c10$len, 1L), sbs57 = c(TRUE, TRUE, FALSE, FALSE, FALSE))
+stopifnot(!anyNA(hp$pos))
+hp_vcf <- write_vcf("CELL_1.hp.snvs.vcf", rep("1", nrow(hp)), hp$pos, hp$ref, hp$alt, "GT", rep("0/1", nrow(hp)))
+saveRDS(data.frame(CHROM = "1", START = hp$pos - 1, END = hp$pos, DONOR_ID = "DONOR_1", x = 0, p_binom = 0), "hp.rds")
+check_ok(run_script("test_randomforest.R", c("rf.rds", "hp.rds", hp_vcf, "hp.ptato.vcf", "BSgenome.Hsapiens.UCSC.hg38", "10")),
+         "test_randomforest.R (homopolymer)")
+ho <- readVcf("hp.ptato.vcf")
+o <- match(start(ho), hp$pos)
+stopifnot(identical(as.integer(info(ho)$HOMOPOLYMER_LEN), hp$len[o]), identical(info(ho)$SBS57_CANDIDATE, hp$sbs57[o]))
+# threshold 13: the 12-T run no longer counts
+check_ok(run_script("test_randomforest.R", c("rf.rds", "hp.rds", hp_vcf, "hp13.ptato.vcf", "BSgenome.Hsapiens.UCSC.hg38", "13")),
+         "test_randomforest.R (homopolymer, 13)")
+stopifnot(!any(info(readVcf("hp13.ptato.vcf"))$SBS57_CANDIDATE))
+# empty VCF with the genome: header lines only
+check_ok(run_script("test_randomforest.R", c("rf.rds", "empty.rds", empty, "empty_hp.ptato.vcf", "BSgenome.Hsapiens.UCSC.hg38", "10")),
+         "test_randomforest.R (empty, homopolymer)")
+stopifnot("SBS57_CANDIDATE" %in% rownames(info(header(readVcf("empty_hp.ptato.vcf")))))
 cat("test_randomforest.R: all checks passed\n")

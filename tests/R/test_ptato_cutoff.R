@@ -74,6 +74,17 @@ scored_wo <- write_vcf("CELL_1.without.snvs.ptato.vcf", chrom[!kn], pos[!kn], re
 k1 <- cutoff(scored_k, extra = c("25", "0.005", "1000", "1", "GNOMAD_COMMON"), table = "table_k.txt")
 k0 <- cutoff(scored_wo, extra = c("25", "0.005", "1000", "1"), table = "table_wo.txt")
 stopifnot(identical(k1$tok, k0$tok), any(grepl("Left out of the cutoff calibration", k1$err)))
+# known key + fail flag, comma-separated (as modules.config passes them): a flagged record is left out as well
+pon_header <- '##INFO=<ID=GATK_1000G_PON,Number=0,Type=Flag,Description="In the panel of normals">'
+kp <- seq_along(pos) %% 7 == 3
+scored_kp <- write_vcf("CELL_1.kp.snvs.ptato.vcf", chrom, pos, ref, alt, "GT:PTAprob", paste0("0/1:", ptaprob),
+                       c(ptaprob_header, gnomad_header, pon_header),
+                       info = ifelse(kn, "GNOMAD_COMMON=1", ifelse(kp, "GATK_1000G_PON", ".")))
+scored_wo2 <- write_vcf("CELL_1.without2.snvs.ptato.vcf", chrom[!kn & !kp], pos[!kn & !kp], ref[!kn & !kp],
+                        alt[!kn & !kp], "GT:PTAprob", paste0("0/1:", ptaprob[!kn & !kp]), ptaprob_header)
+kp1 <- cutoff(scored_kp, extra = c("25", "0.005", "1000", "1", "GNOMAD_COMMON,GATK_1000G_PON"), table = "table_kp.txt")
+kp0 <- cutoff(scored_wo2, extra = c("25", "0.005", "1000", "1", "-"), table = "table_wo2.txt")
+stopifnot(identical(kp1$tok, kp0$tok))
 
 # Walker precision below the threshold: the cosine half alone (B1: compared as a number)
 p <- cutoff(scored, prec = "1.01")

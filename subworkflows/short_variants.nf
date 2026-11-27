@@ -10,6 +10,7 @@ include { TABIX_BGZIPTABIX as SnpSift_bgziptabix; TABIX_BGZIPTABIX as smurf_bgzi
 include { TABIX_TABIX as shapeit_tabix } from '../modules/nf-core/tabix/tabix/main'
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 include { BCFTOOLS_ANNOTATE_GNOMAD } from '../modules/local/gnomad/annotate/main'
+include { ANNOTATE_EXCLUDE_LISTS } from '../modules/local/exclude_lists/annotate/main'
 include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main' 
 include { shapeit5 } from '../modules/local/ShortVariants/ShapeIt_5_1_1/main' 
 include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
@@ -57,6 +58,31 @@ workflow ShortVariants {
         } else {
             log.warn "gnomad_annotation = false: germline hets are selected by the all-samples rule only (no known SNPs), and known population variants are not marked"
             ch_annotated_vcfs = input_vcfs
+        }
+
+        // Exclude-list flags (2026-11-27), next on the batch VCF: the VCF's alleles left-aligned and split, then matched
+        // against the indel exclude lists (position) and GATK's panel of normals (SNV allele / indel position); record-level
+        // INFO flags that SMuRF passes on. Indel lists: PTAprob 1 in excludeIndels; panel: not PASS ([PTATO] fail_info_flags).
+        def list_params = [ [ 'MIDDELKAMP_RECURRENT_INDEL', 'indel_positions', params.indels.excludeindellist ],
+                            [ 'CRITICAL_MASS_RECURRENT_INDEL', 'indel_positions', params.indels.criticalmass_indellist ] ]
+        if ( params.gatk_pon_annotation.toString().toBoolean() ) {
+            list_params << [ 'GATK_1000G_PON', 'pon', params.gatk_pon ]
+        } else {
+            log.warn "gatk_pon_annotation = false: calls in GATK's panel of normals are not flagged (GATK_1000G_PON)"
+        }
+        list_params.findAll { l -> !l[2] }.each { l -> log.warn "${l[0]}: no list given - this flag is not set" }
+        def exclude_lists = list_params.findAll { l -> l[2] }.collect { l ->
+            [ l[0], l[1], file( l[2], checkIfExists: true ), file( "${l[2]}.tbi", checkIfExists: true ) ] }
+        def indel_list_flags = exclude_lists.findAll { l -> l[1] == 'indel_positions' }.collect { l -> l[0] }
+        if ( exclude_lists ) {
+            def names = exclude_lists.collect { l -> l[2].name }
+            if ( names.unique( false ).size() != names.size() ) {
+                error "Exclude lists must have different file names: ${names}"
+            }
+            ANNOTATE_EXCLUDE_LISTS( ch_annotated_vcfs, fasta, fai,
+                                    exclude_lists.collectMany { l -> [ l[2], l[3] ] },
+                                    exclude_lists.collect { l -> "${l[0]}:${l[1]}:${l[2].name}".toString() } )
+            ch_annotated_vcfs = ANNOTATE_EXCLUDE_LISTS.out.vcf.join( ANNOTATE_EXCLUDE_LISTS.out.tbi )
         }
 
         // Create germline vcf with all annotation fields for downstream steps 
@@ -273,10 +299,8 @@ workflow ShortVariants {
         SplitVcfs( ch_somatic_vcf )
 
         // indels 
-        // checked at start-up (on GCP a missing file only failed later, as a Docker mount error with exit 126)
-        // indel exclude list (matched on CHROM:POS) + its tabix index: BED (.bed.gz) or VCF
-        excludeindellist = channel.value( [ file( params.indels.excludeindellist, checkIfExists: true ),
-                                            file( "${params.indels.excludeindellist}.tbi", checkIfExists: true ) ] )
+        // the indel exclude lists were matched on the batch VCF (ANNOTATE_EXCLUDE_LISTS): excludeIndels sets PTAprob 1 for
+        // their INFO flags (and for C/T insertions in homopolymers of 5+, flag PTA_HOMOPOLYMER_INSERTION)
         somatic_indel_vcfs = SplitVcfs.out
             .map{
                 donor_id, sample_id, _snv_vcf, _snv_tbi, indel_vcf, indel_tbi ->
@@ -284,7 +308,7 @@ workflow ShortVariants {
             }
         indel_input_files = somatic_indel_vcfs
             .combine( sort.out, by: [0,1] )
-            .combine( excludeindellist )
+            .map{ donor_id, sample_id, vcf, tbi, context -> [ donor_id, sample_id, vcf, tbi, context, indel_list_flags ? indel_list_flags.join(',') : '-' ] }
         excludeIndels( indel_input_files )
         excludeIndels_bgziptabix( toNfcore( excludeIndels.out ) )
         ch_indel_ptato_vcf = fromNfcore( excludeIndels_bgziptabix.out.gz_tbi )

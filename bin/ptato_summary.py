@@ -29,9 +29,9 @@ def scan(path):
     return meta, recs
 
 
-def known_excluded(meta):
+def known_excluded(meta, key='PTATO_KnownVariantExcluded'):
     for m in meta:
-        if m.startswith('##PTATO_KnownVariantExcluded='):
+        if m.startswith('##%s=' % key):
             try:
                 return int(m.split('=', 1)[1].strip('"').split()[0])
             except ValueError:
@@ -51,12 +51,14 @@ def main():
     p.add_argument('--out', required=True)
     a = p.parse_args()
     # pass_*_known_excluded: known population variants (e.g. gnomAD common alleles) that would have passed but are not
-    # PASS - an estimate of germline leakage (##PTATO_KnownVariantExcluded in the filtered VCFs; 0 if absent)
+    # PASS - an estimate of germline leakage (##PTATO_KnownVariantExcluded in the filtered VCFs; 0 if absent);
+    # pass_*_flag_excluded: calls with a fail flag (e.g. GATK_1000G_PON) that would have passed (##PTATO_FailFlagExcluded)
     cols = ['cell', 'smurf_snv', 'smurf_indel', 'cutoff', 'cutoff_walker', 'cutoff_cossim', 'cutoff_used',
-            'pass_snv', 'pass_snv_walker_contradicted', 'pass_snv_known_excluded', 'pass_indel',
-            'pass_indel_known_excluded']
+            'pass_snv', 'pass_snv_walker_contradicted', 'pass_snv_known_excluded', 'pass_snv_flag_excluded', 'pass_indel',
+            'pass_indel_known_excluded', 'pass_indel_flag_excluded']
     rows, totals = [], dict.fromkeys(['smurf_snv', 'smurf_indel', 'pass_snv', 'pass_snv_walker_contradicted',
-                                      'pass_snv_known_excluded', 'pass_indel', 'pass_indel_known_excluded'], 0)
+                                      'pass_snv_known_excluded', 'pass_snv_flag_excluded', 'pass_indel',
+                                      'pass_indel_known_excluded', 'pass_indel_flag_excluded'], 0)
     lists = [x.split(',') for x in (a.samples, a.smurf, a.snv, a.cutoff, a.indel)]
     if len({len(x) for x in lists}) != 1:
         raise SystemExit('ptato_summary.py: the five lists differ in length')
@@ -75,7 +77,9 @@ def main():
              'pass_snv': len(snv),
              'pass_snv_walker_contradicted': sum(1 for c in snv if 'WalkerContradicted' in c[7].split(';')),
              'pass_snv_known_excluded': known_excluded(snv_meta),
-             'pass_indel': len(indel), 'pass_indel_known_excluded': known_excluded(indel_meta)}
+             'pass_snv_flag_excluded': known_excluded(snv_meta, 'PTATO_FailFlagExcluded'),
+             'pass_indel': len(indel), 'pass_indel_known_excluded': known_excluded(indel_meta),
+             'pass_indel_flag_excluded': known_excluded(indel_meta, 'PTATO_FailFlagExcluded')}
         for k in totals:
             totals[k] += r[k]
         rows.append(r)

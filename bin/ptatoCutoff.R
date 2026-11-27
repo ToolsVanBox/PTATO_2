@@ -28,6 +28,7 @@ false_ws <- if (length(args) >= 9) as.numeric(args[9]) else 1
 # known population variants (thresholds.ini [PTATO] known_variant_info, e.g. GNOMAD_COMMON; optional): left out of the
 # calibration (germline leakage would otherwise count as Walker-supported, true calls)
 known_key <- if (length(args) >= 10) args[10] else ""
+if (known_key == "-") known_key <- ""
 
 library( ref_genome, character.only = TRUE )
 genome <- gsub(ref_genome, pattern = ".*\\.", replacement = "") # assuming the ref_genome is BSgenome object (eg BSgenome.Hsapiens.UCSC.hg38)

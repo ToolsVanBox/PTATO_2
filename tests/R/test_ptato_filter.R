@@ -63,6 +63,29 @@ stopifnot(grepl("^\"?2 ", meta(header(fk))$PTATO_KnownVariantExcluded$Value))
 check_ok(run_script("ptatoFilter.R", c(scored_k, walker, cut_k, "filtered_known0.vcf", "1")), "ptatoFilter.R (no key)")
 stopifnot(identical(sort(vcf_keys("filtered_known0.vcf")), sort(want)))
 
+# fail flags (INFO flag, 7th argument; thresholds.ini fail_info_flags, e.g. GATK_1000G_PON): never PASS, counted in
+# the header; together with a known key, and "-" for an unused known key
+pon_header <- '##INFO=<ID=GATK_1000G_PON,Number=0,Type=Flag,Description="In the panel of normals">'
+pon <- c("pass", "fail", "equal")                       # "fail" fails anyway: not counted
+scored_p <- write_vcf("CELL_1.pon.snvs.ptato.vcf", rep("chr1", length(v)), pos, "C", "T", "GT:PTAprob",
+                      paste0("0/1:", vapply(v, `[[`, "", 2)), c(ptaprob_header, gnomad_header, pon_header),
+                      info = ifelse(names(v) %in% pon, "GATK_1000G_PON",
+                                    ifelse(names(v) == "contra", "GNOMAD_COMMON=1", ".")))
+check_ok(run_script("ptatoFilter.R", c(scored_p, walker, cut_k, "filtered_pon.vcf", "1", "GNOMAD_COMMON", "GATK_1000G_PON")),
+         "ptatoFilter.R (fail flags)")
+fp <- readVcf("filtered_pon.vcf")
+stopifnot(identical(sort(vcf_keys("filtered_pon.vcf")), sort(setdiff(want, key(c("pass", "equal", "contra"))))))
+stopifnot(grepl("^\"?2 \\(GATK_1000G_PON 2;", meta(header(fp))$PTATO_FailFlagExcluded$Value))
+stopifnot(grepl("^\"?1 ", meta(header(fp))$PTATO_KnownVariantExcluded$Value))
+check_ok(run_script("ptatoFilter.R", c(scored_p, walker, cut_k, "filtered_pon2.vcf", "1", "-", "GATK_1000G_PON")),
+         "ptatoFilter.R (fail flags, no known key)")
+stopifnot(identical(sort(vcf_keys("filtered_pon2.vcf")), sort(setdiff(want, key(c("pass", "equal"))))))
+# a fail flag the VCF does not declare: nothing excluded, named in the header
+check_ok(run_script("ptatoFilter.R", c(scored_k, walker, cut_k, "filtered_pon3.vcf", "1", "-", "GATK_1000G_PON")),
+         "ptatoFilter.R (undeclared fail flag)")
+stopifnot(identical(sort(vcf_keys("filtered_pon3.vcf")), sort(want)),
+          grepl("GATK_1000G_PON not in the VCF", meta(header(readVcf("filtered_pon3.vcf")))$PTATO_FailFlagExcluded$Value))
+
 # no usable cutoff (NA) -> 0.5
 invisible(run_filter("NA NA NA", "filtered_na.vcf"))
 stopifnot(identical(sort(vcf_keys("filtered_na.vcf")), sort(c(want, key("between")))))

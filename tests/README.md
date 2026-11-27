@@ -8,6 +8,12 @@ project `.Rlib` (see CLAUDE.md), on the HPC the pipeline's R image (`singularity
 tests/run_R_tests.sh`). `tests/run_R_tests.sh cutoff filter` runs only the matching tests. Shared helpers:
 `tests/R/helpers.R`. Run it before handing over any change to an R script.
 
+## Exclude-list annotation: `bash tests/tools/test_annotate_exclude_lists.sh`
+Builds a 300-bp synthetic contig, candidates (a right-aligned insertion, a padded multi-allelic record), two position
+BEDs (one with `chr` names) and a `chr`-named panel of normals, runs `bin/annotate_exclude_lists.sh` and checks every
+flag; also: a header-only flag without matches, a list without autosomes and a BED given as panel must fail. Needs
+bcftools, tabix, bgzip and python3.
+
 ## Pipeline wiring: stub-test data
 
 Everything under `tests/` is synthetic: empty placeholder files and a header-only VCF with the sample names
@@ -20,4 +26,4 @@ Two stub checks (run from anywhere):
   thresholds_ini and the publish switches set like a real run.config; results must land in
   `tests/output_runconfig/TESTRUN/`, no "null value" warning may appear, and
   `find tests/output_runconfig/TESTRUN/intermediate -type f | wc -l` must be 0 (the run.config switches win).
-- `--gnomad_annotation false` on the command line: 76 tasks instead of 77 (no BCFTOOLS_ANNOTATE_GNOMAD).
+- `--gnomad_annotation false` on the command line: 90 tasks instead of 91 (no BCFTOOLS_ANNOTATE_GNOMAD; 2026-11-27, with ANNOTATE_EXCLUDE_LISTS). `--gatk_pon_annotation false`: ANNOTATE_EXCLUDE_LISTS stages the two indel lists only.

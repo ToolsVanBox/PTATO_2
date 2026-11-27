@@ -4,14 +4,22 @@ Indel exclude list (Middelkamp et al. 2023) -> position BED for PTATO, plus a PD
 
     python3 tools/excludelist_to_bed.py PTA_Indel_ExcludeList_Middelkamp.vcf \\
         [--outdir DIR]
+    python3 tools/excludelist_to_bed.py PTA_Indel_ExcludeList_Middelkamp.vcf.gz --v2 --fasta GRCh38.fasta \\
+        [--outdir DIR]
 
 Writes in --outdir (default: next to the VCF):
     PTA_Indel_ExcludeList_positions_Middelkamp.bed.gz (+ .tbi)  unique CHROM:POS of every record (all record types are
                                                                kept, incl. SNV / '*' records), 0-based start = POS-1
     PTA_Indel_ExcludeList_Middelkamp_summary.pdf               tables: records, positions, types, sizes, contigs,
                                                                sample/individual counts
-PTATO matches the exclude list on CHROM:POS only (bin/excludeIndels.R), so the BED is equivalent to the VCF.
-Needs bgzip and tabix on the PATH; the PDF needs matplotlib.
+--v2 writes PTA_Indel_ExcludeList_positions_Middelkamp_v2.bed.gz (+ .tbi) instead (no PDF): the indel alleles only
+(SNV and '*' records left out), each split and left-aligned against --fasta (bcftools norm -m -any), 0-based start =
+POS-1. PTATO 2.0 uses v2 (decided 2026-11-27): the pipeline left-aligns the candidates the same way
+(bin/annotate_exclude_lists.sh) and matches indel positions only, so a list position that only came from a SNV record
+no longer flags an indel. The source list is already left-aligned (4 of 5,267,416 records move, all long deletions in
+tandem repeats).
+PTATO matches the exclude list on CHROM:POS only, so the BED is equivalent to the VCF.
+Needs bgzip and tabix on the PATH (--v2: bcftools too); the PDF needs matplotlib.
 """
 import argparse
 import collections
@@ -23,6 +31,7 @@ import subprocess
 import sys
 
 BED_NAME = 'PTA_Indel_ExcludeList_positions_Middelkamp.bed.gz'
+BED_V2_NAME = 'PTA_Indel_ExcludeList_positions_Middelkamp_v2.bed.gz'
 PDF_NAME = 'PTA_Indel_ExcludeList_Middelkamp_summary.pdf'
 SIZE_BINS = [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 10), (11, 20), (21, 50), (51, 10 ** 9)]
 COUNT_BINS = [(2, 2), (3, 3), (4, 4), (5, 5), (6, 9), (10, 19), (20, 49), (50, 10 ** 9)]
@@ -211,12 +220,48 @@ def pdf(path, vcf, s, bed_md5, bed_lines):
         table_page(p, 'Records and positions per chromosome', blocks, note=note)
 
 
+def build_v2(vcf, fasta, out):
+    """Indel alleles only, split and left-aligned: unique (CHROM, POS) in the list's contig order."""
+    norm = subprocess.Popen(['bcftools', 'norm', '-f', fasta, '-m', '-any', '-c', 'e', '-Ou', vcf],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    view = subprocess.Popen(['bcftools', 'view', '-v', 'indels', '-Ou'], stdin=norm.stdout, stdout=subprocess.PIPE)
+    query = subprocess.Popen(['bcftools', 'query', '-f', '%CHROM\t%POS\n'], stdin=view.stdout,
+                             stdout=subprocess.PIPE, text=True)
+    norm.stdout.close()
+    view.stdout.close()
+    positions, seen, contig_order = [], set(), []
+    for line in query.stdout:
+        c, p = line.split()
+        k = (c, int(p))
+        if c not in contig_order:
+            contig_order.append(c)
+        if k not in seen:
+            seen.add(k)
+            positions.append(k)
+    query.wait()
+    view.wait()
+    err = norm.communicate()[1].decode()
+    if norm.returncode or view.returncode or query.returncode:
+        raise SystemExit('bcftools failed: ' + err)
+    md5, n = write_bed(positions, contig_order, out)
+    return md5, n, err.strip()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('vcf')
     ap.add_argument('--outdir', default=None)
+    ap.add_argument('--v2', action='store_true', help='indel alleles only, left-aligned (needs --fasta)')
+    ap.add_argument('--fasta', default=None, help='reference FASTA (+ .fai) of the list, for --v2')
     a = ap.parse_args()
     outdir = a.outdir or os.path.dirname(os.path.abspath(a.vcf))
+    if a.v2:
+        if not a.fasta:
+            ap.error('--v2 needs --fasta')
+        md5, n, log = build_v2(a.vcf, a.fasta, os.path.join(outdir, BED_V2_NAME))
+        print(log)
+        print('%s: %d positions, md5 %s' % (BED_V2_NAME, n, md5))
+        return 0
     s, positions, contig_order = scan(a.vcf)
     bed = os.path.join(outdir, BED_NAME)
     bed_md5, bed_lines = write_bed(positions, contig_order, bed)

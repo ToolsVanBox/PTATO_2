@@ -12,8 +12,10 @@ process test_snv_rf {
     tuple( val(donor_id), val(sample_id), path("${sample_id}.snvs.ptato.vcf"), emit: ptato_vcf )
 
   script:
+    // + the BSgenome and thresholds.ini [PTATO] sbs57_min_homopolymer: INFO/HOMOPOLYMER_LEN, INFO/SBS57_CANDIDATE
+    def args = task.ext.args ?: ''
     """
-    test_randomforest.R ${rf_rds} ${rf_table} ${somatic_vcf} ${sample_id}.snvs.ptato.vcf
+    test_randomforest.R ${rf_rds} ${rf_table} ${somatic_vcf} ${sample_id}.snvs.ptato.vcf ${params.ref_genome} ${args}
     """
   stub:
     """
