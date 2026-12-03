@@ -39,7 +39,8 @@ nextflow run /path/to/PTATO_2.0.0/main.nf -c run.config -profile hpc     # or -p
 - **Resources:** under `resource_dir` (set by the profile), paths in `configs/resources.config`. Every file is checked
   at start-up.
 - **Images:** one per tool, in `configs/containers.config`. On GCP the lab images (`ptato_r:1.3.3`, `smurf:4.0.1`,
-  `walker:2.2.0`, `gatk4-lite`) must be in the Artifact Registry (`artifact_registry_path`), **without ENTRYPOINT**.
+  `dioscuri:1.0.0` (since 2026-12-02; was `walker`), `gatk4-lite`) must be in the Artifact Registry
+  (`artifact_registry_path`), **without ENTRYPOINT**.
 - **Outputs:** `<out_dir>/<run_id>/`:
   - `qc/pre`;
   - `ptato/`: summary table, donor VCF, intersect;
@@ -119,7 +120,10 @@ nextflow run /path/to/PTATO_2.0.0/main.nf -c run.config -profile hpc     # or -p
 | 8 | gnomAD filter effect on its own (optional) | The only change not measured separately | One extra run with `gnomad_annotation = false` |
 | 9 | Speed | | SMuRF chunked like ASAP; allelic-imbalance script reading the germline VCF once per chromosome. Outputs must stay identical |
 | 10 | Chromosome naming (`1` vs `chr1`) | The lab uses `1`; other users may use `chr1` | Feature tables drop "chr" while the VCF keeps it, so the RF matching fails silently on chr-named data; also the ResolveOME filter. Make every step name-agnostic, with a test |
-| 11 | Later | | random-forest retraining subworkflow; indel model; SHAPEIT5 / bedtools upgrades; multi-allelic rescue (measured, parked: at most ~7% more pairs, many artefact hotspots); a per-cell contamination QC on gnomAD sites (designed) |
+| 11 | **Dioscuri: image and first run** (switched 2026-12-02, see `CHANGELOG.md`) | Not yet run end to end | Build and push `dioscuri:1.0.0` (Dioscuri repository Dockerfile; Docker Hub + Artifact Registry). First run: per cell `pass_*_rescued`, `dioscuri_removed_*`, purity warnings; compare PASS, burden and signatures with the Walker-era run; report the two error rates (Dioscuri-decided calls ~10% expected FDR; the rest by the PTAprob cutoff) |
+| 12 | **Indel PASS rule** | Indels never had a per-cell cutoff: PTAprob is 0/1 (exclude lists), fixed 0.5; only Dioscuri's contradicted class now removes indels | Measure the contradicted share of PASS indels in the first run; decide whether unscored / intermediate indels need more (e.g. homopolymer context) until an indel model exists |
+| 13 | **Walker leftovers** | Not wired, still read Walker output | `bin/PostPTATO_QC_report.R` + `bin/functions/PTATOplus.R` (Post-QC port, item 5), `tools/compare_runs.py`, `tools/gained_lost.py`, `tools/cutoff_stability.R`, `tools/compare_ptaprob.py`: switch to DSC / PASS_BASIS |
+| 14 | Later | | random-forest retraining subworkflow; indel model; SHAPEIT5 / bedtools upgrades; multi-allelic rescue (measured, parked: at most ~7% more pairs, many artefact hotspots); a per-cell contamination QC on gnomAD sites (designed) |
 
 Small cleanups:
 - The `gcp` profile has the resources bucket as its default `resource_dir`: better set it in run.config only. It
@@ -132,7 +136,8 @@ Small cleanups:
 (see `docs/v1_vs_v2_changes_explained.md`, section 6)
 1. Cell genotype quality: 20 (chosen) or the more conservative 40?
 2. gnomAD threshold (0.1% in some population group) and a contamination check?
-3. Walker-contradicted calls: keep flagged, remove, or leave out of the burden?
+3. ~~Walker-contradicted calls: keep flagged, remove, or leave out of the burden?~~ Decided 2026-12-02: Dioscuri
+   decides the calls it scores (supported PASS, contradicted not PASS; `[PTATO] dioscuri_override`).
 4. Cells whose cutoff flips between two values: flag as "cutoff uncertain", or choose a rule?
 5. Normal's minimum depth for the callable genome (5 now, 10 before) and a sensitivity-corrected burden (ASAP)?
 6. Release criterion: a second batch first?

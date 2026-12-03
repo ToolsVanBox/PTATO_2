@@ -6,16 +6,18 @@ process ptatoFilter {
         params.artifact_registry_path + '/' + params.containers.ptato_r }"
 
   input:
-    tuple( val(donor_id), val(sample_id), path(ptaprob_cutoff), path(ptato_vcf), path(ptato_tbi), path(walker_vcf), path(walker_tbi))
+    tuple( val(donor_id), val(sample_id), path(ptaprob_cutoff), path(ptato_vcf), path(ptato_tbi), path(dioscuri_vcf), path(dioscuri_tbi))
 
   output:
     tuple( val(donor_id), val(sample_id), path("${sample_id}.snvs.ptato.filtered.vcf"), emit: ptatofilter_out)
 
   script:
-    // ext.args: the WS below which Walker contradicts a call (thresholds.ini [PTATO] walker_contradicted_ws)
+    // PASS: Dioscuri decides the calls it classes supported / contradicted (outside copy-number regions), PTAprob <=
+    // the cutoff the rest (bin/functions/dioscuri.R). ext.args: thresholds.ini [PTATO] dioscuri_override,
+    // dioscuri_purity_warn, known_variant_info, fail_info_flags
     def args = task.ext.args ?: ''
     """
-    ptatoFilter.R ${ptato_vcf} ${walker_vcf} ${ptaprob_cutoff} ${sample_id}.snvs.ptato.filtered.vcf ${args}
+    ptatoFilter.R ${ptato_vcf} ${dioscuri_vcf} ${ptaprob_cutoff} ${sample_id}.snvs.ptato.filtered.vcf ${args}
     """
   stub:
     """

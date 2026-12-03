@@ -2,7 +2,8 @@
 # Synthetic test of bin/excludeIndels.R + bin/ptatoIndelFilter.R:  Rscript tests/R/test_indels.R
 # excludeIndels: PTAprob 1 for indels with an exclude-list INFO flag (set on the batch VCF by annotate_exclude_lists.sh;
 # named in the 3rd argument) and for C/T insertions in a homopolymer of 5+ (INFO/PTA_HOMOPOLYMER_INSERTION), else 0.
-# ptatoIndelFilter keeps PTAprob <= 0.5 and leaves out known variants (3rd argument) and fail flags (4th argument).
+# ptatoIndelFilter keeps PTAprob <= 0.5, then Dioscuri decides the indels it scores (contradicted: not PASS; supported:
+# PASS, but not over PTAprob 1 from a rule), and leaves out known variants (6th argument) and fail flags (7th argument).
 here <- dirname(normalizePath(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))))
 source(file.path(here, "helpers.R"))
 
@@ -49,12 +50,27 @@ stopifnot("PTA_HOMOPOLYMER_INSERTION" %in% rownames(info(header(out))))
 mk <- setNames(info(out)$MIDDELKAMP_RECURRENT_INDEL, rownames(prob))
 stopifnot(identical(sort(names(mk)[mk]), sort(key(c("middelkamp", "both")))))
 
-check_ok(run_script("ptatoIndelFilter.R", c("CELL_1.indels.ptato.vcf", "filtered.vcf")), "ptatoIndelFilter.R")
-stopifnot(identical(sort(vcf_keys("filtered.vcf")), sort(key(c("t_ins4", "del", "pon", "no_ctx")))))
-# the panel of normals as fail flag: not PASS, counted
-check_ok(run_script("ptatoIndelFilter.R", c("CELL_1.indels.ptato.vcf", "filtered_pon.vcf", "-", "GATK_1000G_PON")),
+# Dioscuri classes: t_ins4 contradicted (removed), del supported, middelkamp supported (PTAprob 1 by a list: not rescued),
+# no_ctx intermediate (PTAprob decides), pon supported (fail flag wins), c_ins5 contradicted; the rest not scored
+dsc <- c(t_ins4 = "contradicted", del = "supported", middelkamp = "supported", no_ctx = "intermediate",
+         pon = "supported", c_ins5 = "contradicted")[names(v)]
+dio <- write_dioscuri("CELL_1.dioscuri.vcf", chrom, pos, ref, alt, unname(dsc))
+check_ok(run_script("ptatoIndelFilter.R", c("CELL_1.indels.ptato.vcf", dio, "filtered.vcf")), "ptatoIndelFilter.R")
+fi <- readVcf("filtered.vcf")
+stopifnot(identical(sort(vcf_keys("filtered.vcf")), sort(key(c("del", "pon", "no_ctx")))))
+stopifnot(identical(setNames(info(fi)$PASS_BASIS, vcf_keys("filtered.vcf"))[key(c("del", "no_ctx"))],
+                    setNames(c("Dioscuri", "PTAprob"), key(c("del", "no_ctx")))))
+stopifnot(grepl("^\"?1 ", meta(header(fi))$PTATO_DioscuriRemoved$Value),
+          grepl("^\"?0 ", meta(header(fi))$PTATO_DioscuriRescued$Value))
+# override off: PTAprob alone (as before Dioscuri)
+check_ok(run_script("ptatoIndelFilter.R", c("CELL_1.indels.ptato.vcf", dio, "filtered_off.vcf", "False")),
+         "ptatoIndelFilter.R (override off)")
+stopifnot(identical(sort(vcf_keys("filtered_off.vcf")), sort(key(c("t_ins4", "del", "pon", "no_ctx")))))
+# the panel of normals as fail flag: not PASS (also when Dioscuri supports it), counted
+check_ok(run_script("ptatoIndelFilter.R", c("CELL_1.indels.ptato.vcf", dio, "filtered_pon.vcf", "True", "0.03", "-",
+                                            "GATK_1000G_PON")),
          "ptatoIndelFilter.R (fail flag)")
-stopifnot(identical(sort(vcf_keys("filtered_pon.vcf")), sort(key(c("t_ins4", "del", "no_ctx")))))
+stopifnot(identical(sort(vcf_keys("filtered_pon.vcf")), sort(key(c("del", "no_ctx")))))
 stopifnot(grepl("^\"?1 \\(GATK_1000G_PON 1;", meta(header(readVcf("filtered_pon.vcf")))$PTATO_FailFlagExcluded$Value))
 
 # only one list named: the other list's flag does not set PTAprob
@@ -72,23 +88,25 @@ stopifnot(identical(names(which(prob_n[, 1] == 1)), key(c("c_ins5", "t_ins5"))))
 plain <- write_vcf("CELL_1.plain.indels.vcf", chrom, pos, ref, alt, "GT", rep("0/1", length(v)))
 stopifnot(run_script("excludeIndels.R", c(plain, "context.bed", flags, "CELL_1.indels.bad.ptato.vcf"))$status != 0)
 
-# known population variants in the indel filter (3rd argument): never PASS, counted in the header
+# known population variants in the indel filter (6th argument): never PASS (also when Dioscuri supports them), counted
 iv <- readVcf("CELL_1.indels.ptato.vcf")
 info(header(iv)) <- rbind(info(header(iv)), DataFrame(Number = "A", Type = "Integer", Description = "Common gnomAD allele",
                                                     row.names = "GNOMAD_COMMON"))
 gk <- vcf_keys("CELL_1.indels.ptato.vcf") == key("del")
 info(iv)$GNOMAD_COMMON <- IntegerList(lapply(gk, function(x) if (x) 1L else integer()))
 writeVcf(iv, "CELL_1.indels.known.ptato.vcf")
-check_ok(run_script("ptatoIndelFilter.R", c("CELL_1.indels.known.ptato.vcf", "filtered_known.vcf", "GNOMAD_COMMON")),
+check_ok(run_script("ptatoIndelFilter.R", c("CELL_1.indels.known.ptato.vcf", dio, "filtered_known.vcf", "True", "0.03",
+                                            "GNOMAD_COMMON")),
          "ptatoIndelFilter.R (known variants)")
-stopifnot(identical(sort(vcf_keys("filtered_known.vcf")), sort(key(c("t_ins4", "pon", "no_ctx")))))
+stopifnot(identical(sort(vcf_keys("filtered_known.vcf")), sort(key(c("pon", "no_ctx")))))
 stopifnot(grepl("^\"?1 ", meta(header(readVcf("filtered_known.vcf")))$PTATO_KnownVariantExcluded$Value))
 
 # a cell without indels (empty context bed too): header only through both steps
 empty <- write_vcf("EMPTY.indels.vcf", character(), integer(), character(), character(), "", character(), flag_header)
 invisible(file.create("empty.bed"))
 check_ok(run_script("excludeIndels.R", c(empty, "empty.bed", flags, "EMPTY.indels.ptato.vcf")), "excludeIndels.R (empty)")
-check_ok(run_script("ptatoIndelFilter.R", c("EMPTY.indels.ptato.vcf", "empty_filtered.vcf", "-", "GATK_1000G_PON")),
+check_ok(run_script("ptatoIndelFilter.R", c("EMPTY.indels.ptato.vcf", dio, "empty_filtered.vcf", "True", "0.03", "-",
+                                            "GATK_1000G_PON")),
          "ptatoIndelFilter.R (empty)")
 stopifnot(length(vcf_keys("empty_filtered.vcf")) == 0)
 cat("excludeIndels.R + ptatoIndelFilter.R: all checks passed\n")

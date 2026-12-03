@@ -147,7 +147,7 @@ def vcfSampleNames(vcf) {
 // Start-up check of thresholds.ini: readable, and the values PTATO uses now are present.
 def checkThresholds() {
     def ini = params.read_thresholds.call(params.thresholds_ini)
-    def required = [ PTATO: [ 'walker_min_precision' ] ]
+    def required = [ PTATO: [ 'dioscuri_min_precision' ] ]
     if ( params.run.ResolveomeFilter.toString().toBoolean() ) {
         required.ResolveOME = [ 'median_vaf_min', 'median_vaf_inclusive', 'sd_bpstart_min', 'min_alt_reads_strand',
                                 'base_quality', 'mapping_quality' ]
@@ -156,5 +156,8 @@ def checkThresholds() {
     if ( missing ) {
         error( "thresholds file ${params.thresholds_ini} lacks: ${missing.join(', ')}" )
     }
-    log.info "Thresholds : ${params.thresholds_ini} ([PTATO] walker_min_precision = ${ini.PTATO.walker_min_precision})"
+    if ( !params.dioscuri_cnv_table ) {
+        log.warn "No dioscuri_cnv_table: Dioscuri runs without copy-number / LOH regions. Cells with copy-number changes or LOH need them (they bias the artefact model and the PASS calls otherwise); give a table until the CNV branch provides one."
+    }
+    log.info "Thresholds : ${params.thresholds_ini} ([PTATO] dioscuri_override = ${ini.PTATO.dioscuri_override ?: 'True'}, dioscuri_min_precision = ${ini.PTATO.dioscuri_min_precision})"
 }

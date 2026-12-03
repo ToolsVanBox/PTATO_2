@@ -1,6 +1,9 @@
 #!/usr/bin/env Rscript
 # This script is used to calculate sample-specific PTA probability cutoffs
-# The final cutoffs are determined based on two complementary methods: the linked read (walker) cutoff and the cosine similarity cutoff
+# The final cutoffs are determined based on two complementary methods: the linked-read (Dioscuri) cutoff and the cosine
+# similarity cutoff. Since 2026-12-02 Dioscuri decides the calls it scores (supported / contradicted; ptatoFilter.R), so
+# this cutoff decides the rest: the calls without linked-read evidence, Dioscuri's intermediate class and calls in
+# copy-number / LOH regions. The Dioscuri classes are still the labels that tell how well PTAprob ranks in this cell.
 
 library(VariantAnnotation)
 library(MutationalPatterns)
@@ -9,11 +12,13 @@ library(MutationalPatterns)
   dirname(gsub("--file=", "", cmdArgs[grep("--file=", cmdArgs)]))
 }
 source(file.path(.getSourceDir(), "functions", "known_variant.R"))
+source(file.path(.getSourceDir(), "functions", "dioscuri.R"))
 
 # Get arguments
+#   ptatoCutoff.R <snvs.ptato.vcf> <dioscuri.vcf> <BSgenome> <min_precision> <out_table> [n_replicates noise_sd [exclude_keys]]
 args = commandArgs(trailingOnly=TRUE)
 ptato_vcf_fname <- args[1]
-walker_vcf_fname = args[2]
+dioscuri_vcf_fname = args[2]
 ref_genome = args[3]
 prec_cutoff = args[4]
 out_table_fname = args[5]
@@ -21,20 +26,17 @@ out_table_fname = args[5]
 # cell's PTAprob plus normal noise (sd = noise_sd, seed fixed). 1 and 0 reproduce the single computation of v1.
 n_replicates <- if (length(args) >= 6) as.integer(args[6]) else 25L
 noise_sd <- if (length(args) >= 7) as.numeric(args[7]) else 0.005
-# Walker score classes (optional; thresholds.ini [PTATO] walker_supported_ws / walker_contradicted_ws). The defaults
-# are the Walker 2.x scale (1000 / 1); Walker 3.x scores on another scale (about 3 per concordant fragment).
-true_ws <- if (length(args) >= 8) as.numeric(args[8]) else 1000
-false_ws <- if (length(args) >= 9) as.numeric(args[9]) else 1
-# known population variants (thresholds.ini [PTATO] known_variant_info, e.g. GNOMAD_COMMON; optional): left out of the
-# calibration (germline leakage would otherwise count as Walker-supported, true calls)
-known_key <- if (length(args) >= 10) args[10] else ""
+# Labels: Dioscuri's per-cell classes (FORMAT/DSC; set by Dioscuri at thresholds.ini [Dioscuri] max_fdr / qc_ds_low):
+# supported = true, contradicted = false; calls in copy-number / LOH regions (FORMAT/DSR) are left out.
+# known population variants and fail flags (thresholds.ini [PTATO] known_variant_info, fail_info_flags, comma-separated;
+# optional): left out of the calibration (germline leakage would otherwise count as supported, true calls)
+known_key <- if (length(args) >= 8) args[8] else ""
 if (known_key == "-") known_key <- ""
 
 library( ref_genome, character.only = TRUE )
 genome <- gsub(ref_genome, pattern = ".*\\.", replacement = "") # assuming the ref_genome is BSgenome object (eg BSgenome.Hsapiens.UCSC.hg38)
 
 ptato_vcf <- readVcf( ptato_vcf_fname, genome = genome)
-walker_vcf <- readVcf( walker_vcf_fname, genome = genome)
 known <- known_variant(ptato_vcf, known_key)
 if (any(known)) {
   message("Left out of the cutoff calibration: ", sum(known), " known population variants (INFO/", known_key, ")")
@@ -60,22 +62,24 @@ PTAprob[which(is.na(PTAprob))] <- PTAprob2[which(is.na(PTAprob))]
 PTAprob[which(is.na(PTAprob))] <- PTAprob3[which(is.na(PTAprob))]
 ptato_gr_df$PTAprob <- PTAprob
 
-walker_gr <- granges(walker_vcf)
-walker_gr_df <- as.data.frame(walker_gr)
-walker_gr_df$WS <- as.numeric(geno(walker_vcf)$WS)
+# Dioscuri class per call, matched on CHROM:POS:REF:ALT (Walker was matched on CHROM:POS only)
+dio <- read_dioscuri(dioscuri_vcf_fname)$df
+dio <- dio[!is.na(dio$DSC) & (is.na(dio$DSR) | dio$DSR == ""), ]
+m <- match(vkey(ptato_vcf), dio$key)
+merged_df <- data.frame(PTAprob = ptato_gr_df$PTAprob, DSC = dio$DSC[m], stringsAsFactors = FALSE)
+merged_df <- merged_df[!is.na(merged_df$DSC), ]
+merged_df_scores <- merged_df[!is.na(merged_df$PTAprob) & merged_df$DSC %in% c("supported", "contradicted"), ]
+is_true <- merged_df_scores$DSC == "supported"
 
-merged_df <- merge(ptato_gr_df, walker_gr_df, by=c("seqnames","start"), sort = FALSE)
-merged_df_scores <- na.omit(merged_df[,c("seqnames","start","PTAprob","WS")])
-
-# the linked read (walker) analysis determined a small set of true and false positive variants
+# the linked read (Dioscuri) analysis determined a small set of true and false positive variants
 # a range of PTAprob cutoff values is made, and for each cutoff the number of included and excluded linked-read based true and false positives is calculated (with precision, recall, specificity and accuracy)
-# the cutoff with the smallest difference between precision and recall is taken as the final linked-read (walker) cutoff
+# the cutoff with the smallest difference between precision and recall is taken as the final linked-read (Dioscuri) cutoff
 myresult <- matrix(ncol=10)[-1,]
 for (p in seq(0,1,0.01)) {
-  TP <- nrow(merged_df_scores[merged_df_scores$WS >= true_ws & merged_df_scores$PTAprob <= p,])
-  FP <- nrow(merged_df_scores[merged_df_scores$WS < false_ws & merged_df_scores$PTAprob <= p,])
-  FN <- nrow(merged_df_scores[merged_df_scores$WS >= true_ws & merged_df_scores$PTAprob > p,])
-  TN <- nrow(merged_df_scores[merged_df_scores$WS < false_ws & merged_df_scores$PTAprob > p,])
+  TP <- sum(is_true & merged_df_scores$PTAprob <= p)
+  FP <- sum(!is_true & merged_df_scores$PTAprob <= p)
+  FN <- sum(is_true & merged_df_scores$PTAprob > p)
+  TN <- sum(!is_true & merged_df_scores$PTAprob > p)
   precision <- TP / (TP + FP)
   recall <- TP / (TP + FN)
   specificity <- TN / (TN + FP)
@@ -88,23 +92,23 @@ myresult <- as.data.frame(myresult)
 write.table( myresult, out_table_fname, quote=F, col.names=T, row.names=F)
 
 if (nrow(merged_df) == 0) {
-  PTAprob_cutoff_walker <- "NA"
+  PTAprob_cutoff_linked <- "NA"
   prec_rec <- data.frame( "precision" = 0 )
 } else {
   maxf1 <- myresult[which(myresult$p == min(myresult[which(myresult$F1 == max(na.omit(myresult$F1))),]$p)),]
   if (nrow(maxf1) == 0) {
-    PTAprob_cutoff_walker <- "NA"
+    PTAprob_cutoff_linked <- "NA"
     prec_rec <- data.frame( "precision" = 0 )
   } else {
     myresult2 <- myresult[which( abs(myresult$recall-myresult$precision) > 0 ),]
     prec_rec <- myresult2[which(abs(myresult2$recall-myresult2$precision) == min(na.omit(abs(myresult2$recall-myresult2$precision)))),]
     # the prec-recall can be the same at multiple cutoffs, therefore take the mean of these cutoffs
-    PTAprob_cutoff_walker <- mean(prec_rec$PTAprob_cutoff)
+    PTAprob_cutoff_linked <- mean(prec_rec$PTAprob_cutoff)
   }
 }
 if ( length(grep("indels.ptato",ptato_vcf_fname)) > 0 ) {
-  PTAprob_cutoff <- c(as.numeric(PTAprob_cutoff_walker),'NA')
-  cat( PTAprob_cutoff_walker, PTAprob_cutoff )
+  PTAprob_cutoff <- c(as.numeric(PTAprob_cutoff_linked),'NA')
+  cat( PTAprob_cutoff_linked, PTAprob_cutoff )
 } else {
   chroms <- seqlevels(SeqinfoForBSGenome(genome = ref_genome))
   if ( grepl('chr', chroms[1], ignore.case = T) & !grepl('chr', as.character(seqnames(ptato_vcf)[1]), ignore.case = T) ) {
@@ -219,20 +223,20 @@ if ( length(grep("indels.ptato",ptato_vcf_fname)) > 0 ) {
   if (is.nan(PTAprob_cutoff_cluster)) PTAprob_cutoff_cluster <- NA
 
   # Calculate the final PTAprob cutoff.
-  # If the precision-recall of the linked-read (walker) cutoff is too low (< prec_cutoff, which is normally 0.5), only the Cosine Similarity cutoff is taken as the final cutoff. Else the mean of the linked-read and cosine similarity cutoff is taken as the final PTAprob cutoff
+  # If the precision-recall of the linked-read (Dioscuri) cutoff is too low (< prec_cutoff, thresholds.ini [PTATO] dioscuri_min_precision, normally 0.5), only the Cosine Similarity cutoff is taken as the final cutoff. Else the mean of the linked-read and cosine similarity cutoff is taken as the final PTAprob cutoff
   # Phase B1: prec_cutoff compared as a number (v1 compared with the string); if the cosine cutoff is NA and the
-  # Walker cutoff is usable, the Walker cutoff alone is used; if neither, NA (ptatoFilter.R then uses 0.5).
+  # linked-read cutoff is usable, it is used alone; if neither, NA (ptatoFilter.R then uses 0.5).
   precision <- mean(prec_rec$precision)
-  walker_usable <- !is.na(precision) && precision >= as.numeric(prec_cutoff) &&
-                   !is.na(suppressWarnings(as.numeric(PTAprob_cutoff_walker)))
-  if ( !walker_usable ) {
-    PTAprob_cutoff_conf <- c(PTAprob_cutoff_walker,PTAprob_cutoff_cluster)
+  linked_usable <- !is.na(precision) && precision >= as.numeric(prec_cutoff) &&
+                   !is.na(suppressWarnings(as.numeric(PTAprob_cutoff_linked)))
+  if ( !linked_usable ) {
+    PTAprob_cutoff_conf <- c(PTAprob_cutoff_linked,PTAprob_cutoff_cluster)
     PTAprob_cutoff <- PTAprob_cutoff_cluster
   } else if ( is.na(PTAprob_cutoff_cluster) ) {
-    PTAprob_cutoff_conf <- c(as.numeric(PTAprob_cutoff_walker), NA)
-    PTAprob_cutoff <- as.numeric(PTAprob_cutoff_walker)
+    PTAprob_cutoff_conf <- c(as.numeric(PTAprob_cutoff_linked), NA)
+    PTAprob_cutoff <- as.numeric(PTAprob_cutoff_linked)
   } else {
-    PTAprob_cutoff_conf <- as.numeric(c(PTAprob_cutoff_walker,PTAprob_cutoff_cluster))
+    PTAprob_cutoff_conf <- as.numeric(c(PTAprob_cutoff_linked,PTAprob_cutoff_cluster))
     PTAprob_cutoff <- mean(PTAprob_cutoff_conf)
   }
 

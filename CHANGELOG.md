@@ -9,6 +9,51 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### Dioscuri replaces Walker; Dioscuri decides the calls it scores (2026-12-02)
+- **Linked-read step: Dioscuri 1.0.0** (`modules/local/ShortVariants/Dioscuri/1.0.0`, image `dioscuri:1.0.0`, built
+  from the Dioscuri repository's Dockerfile) replaces Walker 3.0.0. Same inputs and placement (per cell, its own
+  BAM, gHets from the normal, SHAPEIT phased VCFs). New per variant: DS (phred P(artefact)), DSP (posterior P(artefact)
+  from the cell's learned artefact model with purity), DSC (class supported / intermediate / contradicted at the
+  cell's expected FDR `[Dioscuri] max_fdr` 0.1), DSR (copy-number / LOH region). The Walker modules are removed.
+- **PASS decision ("option 3", decided with the group 2026-12-02; `bin/functions/dioscuri.R`):** for the calls
+  Dioscuri scores, DSC supported -> PASS and contradicted -> not PASS, whatever PTAprob says; intermediate, unscored
+  (no linked-read evidence) and calls in a DSR region -> PTAprob <= the cell's cutoff, as before. Known population
+  variants and fail flags are never PASS. Indels: contradicted -> not PASS; supported cannot override PTAprob 1 (indel
+  exclude lists, homopolymer rule). `[PTATO] dioscuri_override = False` restores PTAprob-only PASS.
+  Safeguards: DSR regions (`params.dioscuri_cnv_table`, until the CNV branch writes it) are left to PTAprob; a cell
+  with Dioscuri purity >= `[PTATO] dioscuri_purity_warn` (0.03) gets a warning (filtered VCF header, summary, donor
+  VCF, log); weak regions (segdups, high GC) are annotated elsewhere, not by this step.
+  Start-up warning when `dioscuri_cnv_table` is not set (2026-12-03): in the Dioscuri test cells, missing copy-number
+  / LOH regions biased the whole cell's artefact model, not only the calls inside them, so the CNV branch must feed
+  Dioscuri before option 3 is used on cells with copy-number changes (details in the Dioscuri README).
+- **Cutoff (`ptatoCutoff.R`):** the linked-read half uses DSC as labels (supported = true, contradicted = false;
+  DSR-region calls left out; matched on CHROM:POS:REF:ALT, Walker was matched on CHROM:POS).
+  `[PTATO] walker_min_precision` -> `dioscuri_min_precision` (0.5); `walker_supported_ws` / `walker_contradicted_ws`
+  removed (the classes come from Dioscuri). The cutoff now decides only the calls Dioscuri does not.
+- **Outputs:** filtered VCFs: INFO `DIOSCURI_CLASS`, `DIOSCURI_CNV`, `PASS_BASIS` (Dioscuri / PTAprob; replaces the
+  flag `WalkerContradicted`), header `##PTATO_DioscuriOverride/Rescued/Removed/CNV/Purity`. Summary: `cutoff_dioscuri`
+  (was `cutoff_walker`), `pass_*_dioscuri`, `pass_*_ptaprob`, `pass_*_rescued`, `dioscuri_removed_*`,
+  `dioscuri_cnv_*`, `dioscuri_purity`, `purity_warning` (`pass_snv_walker_contradicted` removed). Donor VCF: FORMAT
+  DS / DSP / DSC / DSR (were WS / WC), `##PTATO_dioscuri=<ID,Purity,PurityWarning>`, `##PTATO_cutoff` key `Dioscuri`.
+  QC report: `qc/dioscuri/<cell>/`.
+- **thresholds.ini:** `[Walker]` -> `[Dioscuri]` (+ `max_fdr`, `max_call_p`, `purity`, `qc_ds_low`, `qc_ds_high`,
+  `signature_check`, `signature_floor`). **`signatures_exclude = SBSblood` removed:** SBSblood is a true (blood)
+  signature, not an artefact. Params: `walker_*` -> `dioscuri_phased_qc`, `dioscuri_ghet_from_normal`,
+  `dioscuri_signatures` (`resources/hg38/signatures/dioscuri_signatures.tsv`), new `dioscuri_cnv_table`.
+- **Indel review:** in 2.0.0 the indel PASS decision never used linked reads (PTAprob 0 / 1 from the exclude lists,
+  fixed cutoff 0.5; `ptatoCutoff.R`'s indel branch is not wired). Dioscuri's contradicted class is now the only
+  per-cell evidence against an indel. Open: `HANDOVER.md` section 5, item 12.
+- Results: changed - PASS calls now include Dioscuri-supported calls above the PTAprob cutoff and exclude contradicted
+  calls below it (in the first 8-cell test, 44-57% of old PASS SNVs in B cells and 20-28% in blasts were contradicted).
+  Not yet run end to end: needs the `dioscuri:1.0.0` image. Tests: `tests/run_R_tests.sh` (filter: 15 cases incl.
+  override off, CN regions, admixture warning, known / fail flags over supported calls; cutoff: DSC labels, DSR left
+  out; indels: removal, no rescue over PTAprob 1), `tests/tools/test_summary_donor_vcf.py` (new), `nextflow lint`,
+  stub runs (91 tasks, with and without the run-config check).
+- **Dioscuri batch report** (2026-12-02): `DIOSCURI_BATCH_REPORT` (`dioscuri_batch.py` in the Dioscuri image) writes
+  one summary for all cells of the run from the per-cell qc.tsv files: `qc/dioscuri/<run>.dioscuri.batch.pdf`
+  (overview with flagged cells and reasons, metric panels, per-cell table), `.tsv` (one row per cell, flags),
+  `.metrics.tsv` (all metrics). Per-cell reports unchanged. Results: unchanged. Stub run: 92 tasks.
+
 ### Exclude-list flags, left-aligned matching, GATK panel of normals (2026-11-27)
 - **New step on the batch VCF (after gnomAD): `ANNOTATE_EXCLUDE_LISTS` / `bin/annotate_exclude_lists.sh`.** Every
   record is split into its ALT alleles and left-aligned against the reference (`bcftools norm -f -m -any`), then

@@ -5,22 +5,26 @@ library(VariantAnnotation)
   dirname(gsub("--file=", "", cmdArgs[grep("--file=", cmdArgs)]))
 }
 source(file.path(.getSourceDir(), "functions", "known_variant.R"))
+source(file.path(.getSourceDir(), "functions", "dioscuri.R"))
 
 # Get arguments
+#   ptatoFilter.R <snvs.ptato.vcf> <dioscuri.vcf> <ptaprobcutoff.txt> <out.vcf> [override [purity_warn [known_key [fail_flags]]]]
+# override: True / False (thresholds.ini [PTATO] dioscuri_override; default True): Dioscuri decides the calls it scores
+# (functions/dioscuri.R); purity_warn: admixture from which the cell gets a warning ([PTATO] dioscuri_purity_warn, 0.03)
 args = commandArgs(trailingOnly=TRUE)
 ptato_vcf_fname <- args[1]
-walker_vcf_fname <- args[2]
+dioscuri_vcf_fname <- args[2]
 ptaprob_cutoff_fname <- args[3]
 out_vcf_fname <- args[4]
-# WS below this = Walker contradicts (optional; thresholds.ini [PTATO] walker_contradicted_ws; default 1)
-contradicted_ws <- if (length(args) >= 5) as.numeric(args[5]) else 1
+override <- if (length(args) >= 5) toupper(args[5]) %in% c("TRUE", "T", "YES", "1") else TRUE
+purity_warn <- if (length(args) >= 6) as.numeric(args[6]) else 0.03
 # known population variants (e.g. GNOMAD_COMMON; optional): never PASS; the number that would have passed is written
 # to the header (##PTATO_KnownVariantExcluded) - an estimate of germline leakage into the calls
-known_key <- if (length(args) >= 6) args[6] else ""
+known_key <- if (length(args) >= 7) args[7] else ""
 if (known_key == "-") known_key <- ""
 # fail flags (thresholds.ini [PTATO] fail_info_flags, e.g. GATK_1000G_PON; optional, comma-separated, "-" = none):
 # never PASS; the number that would have passed is written to the header (##PTATO_FailFlagExcluded)
-fail_flag_keys <- if (length(args) >= 7) args[7] else ""
+fail_flag_keys <- if (length(args) >= 8) args[8] else ""
 
 ptato_vcf <- readVcf( ptato_vcf_fname )
 
@@ -31,8 +35,6 @@ if (nrow(ptato_vcf) == 0) {
   writeVcf(ptato_vcf, outvcf)
   quit(save = "no")
 }
-
-walker_vcf <- readVcf( walker_vcf_fname )
 
 ptato_gr <- granges(ptato_vcf)
 ptato_gr_df <- as.data.frame(ptato_gr)
@@ -45,10 +47,6 @@ PTAprob[which(is.na(PTAprob))] <- PTAprob3[which(is.na(PTAprob))]
 
 ptato_gr_df$PTAprob <- PTAprob
 
-walker_gr <- granges(walker_vcf)
-walker_gr_df <- as.data.frame(walker_gr)
-walker_gr_df$WS <- as.numeric(geno(walker_vcf)$WS)
-
 PTAprob_cutoff_values <- read.table(ptaprob_cutoff_fname)
 PTAprob_cutoff <- as.numeric(PTAprob_cutoff_values[1])
 if (is.na(PTAprob_cutoff)) {
@@ -56,32 +54,42 @@ if (is.na(PTAprob_cutoff)) {
 }
 PTAprob_cutoff_conf <- paste(as.numeric(PTAprob_cutoff_values[2]),'-',as.numeric(PTAprob_cutoff_values[3]))
 
+# Dioscuri class and copy-number region of each record in this cell (matched on CHROM:POS:REF:ALT)
+dio <- read_dioscuri(dioscuri_vcf_fname)
+keys <- vkey(ptato_vcf)
+m <- match(keys, dio$df$key)
+cls <- dio$df$DSC[m]
+region <- dio$df$DSR[m]
+purity <- dioscuri_purity(dioscuri_vcf_fname, dio$sample)
+if (!is.na(purity) && purity >= purity_warn) {
+  message("ptatoFilter.R: WARNING admixture (Dioscuri purity) ", purity, " >= ", purity_warn)
+}
+
+pass_ptaprob <- !is.na(ptato_gr_df$PTAprob) & ptato_gr_df$PTAprob <= PTAprob_cutoff
+decision <- dioscuri_decide(pass_ptaprob, cls, region, override = override)
 known <- known_variant(ptato_vcf, known_key)
-known_excluded <- sum(known & !is.na(ptato_gr_df$PTAprob) & ptato_gr_df$PTAprob <= PTAprob_cutoff)
-would_pass <- !is.na(ptato_gr_df$PTAprob) & ptato_gr_df$PTAprob <= PTAprob_cutoff & !known
+known_excluded <- sum(known & decision$pass)
+would_pass <- decision$pass & !known
 ff <- fail_flags(ptato_vcf, fail_flag_keys, would_pass)
-myfilteredrows <- which(would_pass & !ff$fail)
+final <- would_pass & !ff$fail
+myfilteredrows <- which(final)
 ptatofilter_vcf <- ptato_vcf[myfilteredrows,]
 meta(header(ptatofilter_vcf))$PTATO_FailFlagExcluded <- DataFrame("Value" = ff$header, row.names = "PTATO_FailFlagExcluded")
 meta(header(ptatofilter_vcf))$PTATO_KnownVariantExcluded <- DataFrame(
-  "Value" = paste0('"', known_excluded, ' (INFO/', known_key, ' >= 1, PTAprob <= cutoff; not PASS)"'),
+  "Value" = paste0('"', known_excluded, ' (INFO/', known_key, ' >= 1, would PASS; not PASS)"'),
   row.names = "PTATO_KnownVariantExcluded")
 
-# Walker (linked reads): flag, do not filter (decided 2026-10-08). v1 had a line meant to remove WS < 1 calls whose
-# result was never assigned, so it did nothing. Now a PASS call that Walker contradicts in this cell (WS < 1; no WS =
-# no informative reads) gets INFO/WalkerContradicted. Matched on CHROM:POS:REF:ALT, not on row names.
-vkey <- function(v) {
-  rr <- rowRanges(v)
-  paste(as.character(seqnames(rr)), start(rr), as.character(rr$REF),
-        vapply(rr$ALT, function(x) as.character(x)[1], ""), sep = ":")
-}
-contradicted <- vkey(walker_vcf)[which(walker_gr_df$WS < contradicted_ws)]
-flag_row <- DataFrame(Number = "0", Type = "Flag",
-                      Description = paste0("Walker (linked reads) contradicts this variant in this cell (WS < ", contradicted_ws,
-                                           "); flag only, not filtered"))
-rownames(flag_row) <- "WalkerContradicted"
-info(header(ptatofilter_vcf)) <- rbind(info(header(ptatofilter_vcf)), flag_row)
-info(ptatofilter_vcf)$WalkerContradicted <- vkey(ptatofilter_vcf) %in% contradicted
+# Dioscuri per PASS record: class, copy-number region, what decided PASS; counts in the header
+ptatofilter_vcf <- dioscuri_info_header(ptatofilter_vcf)
+info(ptatofilter_vcf)$DIOSCURI_CLASS <- cls[myfilteredrows]
+info(ptatofilter_vcf)$DIOSCURI_CNV <- region[myfilteredrows]
+info(ptatofilter_vcf)$PASS_BASIS <- decision$basis[myfilteredrows]
+hard <- known | ff$fail
+ptatofilter_vcf <- dioscuri_meta(ptatofilter_vcf,
+  rescued = sum(final & !pass_ptaprob),
+  removed = sum(pass_ptaprob & !decision$pass & !hard),
+  cnv_region = sum(!is.na(region) & region != "" & !is.na(cls)),
+  purity = purity, purity_warn = purity_warn, override = override)
 
 meta(header(ptatofilter_vcf))$PTAprobCutoff <- DataFrame("Value" = paste0('"', PTAprob_cutoff, ' (', PTAprob_cutoff_conf, ')', '"'), row.names = "PTAprobCutoff")
 

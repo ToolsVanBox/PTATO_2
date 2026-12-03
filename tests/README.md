@@ -8,6 +8,14 @@ project `.Rlib` (see CLAUDE.md), on the HPC the pipeline's R image (`singularity
 tests/run_R_tests.sh`). `tests/run_R_tests.sh cutoff filter` runs only the matching tests. Shared helpers:
 `tests/R/helpers.R`. Run it before handing over any change to an R script.
 
+## Summary table and donor VCF: `python3 tests/tools/test_summary_donor_vcf.py`
+Two synthetic cells with filtered VCFs as the R filters write them (Dioscuri header counts, INFO/PASS_BASIS) and
+Dioscuri VCFs with a normal column before the cell; checks the summary columns (Dioscuri counts, purity warning,
+totals) and the donor VCF (FORMAT DS / DSP / DSC / DSR, the cell's column, purity header). Standard library only.
+
+Local note (macOS sandbox only): if `parallel::detectCores()` returns NA, NMF (loaded by MutationalPatterns) fails to
+attach and `test_ptato_cutoff.R` stops. Not a code problem; run outside the sandbox or in the `ptato_r` image.
+
 ## Exclude-list annotation: `bash tests/tools/test_annotate_exclude_lists.sh`
 Builds a 300-bp synthetic contig, candidates (a right-aligned insertion, a padded multi-allelic record), two position
 BEDs (one with `chr` names) and a `chr`-named panel of normals, runs `bin/annotate_exclude_lists.sh` and checks every
@@ -26,4 +34,4 @@ Two stub checks (run from anywhere):
   thresholds_ini and the publish switches set like a real run.config; results must land in
   `tests/output_runconfig/TESTRUN/`, no "null value" warning may appear, and
   `find tests/output_runconfig/TESTRUN/intermediate -type f | wc -l` must be 0 (the run.config switches win).
-- `--gnomad_annotation false` on the command line: 90 tasks instead of 91 (no BCFTOOLS_ANNOTATE_GNOMAD; 2026-11-27, with ANNOTATE_EXCLUDE_LISTS). `--gatk_pon_annotation false`: ANNOTATE_EXCLUDE_LISTS stages the two indel lists only.
+- `--gnomad_annotation false` on the command line: 91 tasks instead of 92 (92 since the Dioscuri batch report, 2026-12-02) (no BCFTOOLS_ANNOTATE_GNOMAD; 2026-11-27, with ANNOTATE_EXCLUDE_LISTS). `--gatk_pon_annotation false`: ANNOTATE_EXCLUDE_LISTS stages the two indel lists only.

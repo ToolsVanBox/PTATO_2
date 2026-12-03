@@ -6,7 +6,7 @@ include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
 include { GERMLINE_BIALLELIC_SNVS } from '../modules/local/ShortVariants/biallelic_snvs/main'
 include { PTATO_SUMMARY } from '../modules/local/ShortVariants/summary/main'
 include { PTATO_DONOR_VCF } from '../modules/local/ShortVariants/summary/donor_vcf'
-include { TABIX_BGZIPTABIX as SnpSift_bgziptabix; TABIX_BGZIPTABIX as smurf_bgziptabix; TABIX_BGZIPTABIX as walker_bgziptabix; TABIX_BGZIPTABIX as excludeIndels_bgziptabix; TABIX_BGZIPTABIX as test_snv_rf_bgziptabix; TABIX_BGZIPTABIX as ptatoFilter_bgziptabix; TABIX_BGZIPTABIX as intersectPTATO_bgziptabix; TABIX_BGZIPTABIX as ptatoIndelFilter_bgziptabix; TABIX_BGZIPTABIX as donorVcf_bgziptabix } from '../modules/nf-core/tabix/bgziptabix/main'
+include { TABIX_BGZIPTABIX as SnpSift_bgziptabix; TABIX_BGZIPTABIX as smurf_bgziptabix; TABIX_BGZIPTABIX as dioscuri_bgziptabix; TABIX_BGZIPTABIX as excludeIndels_bgziptabix; TABIX_BGZIPTABIX as test_snv_rf_bgziptabix; TABIX_BGZIPTABIX as ptatoFilter_bgziptabix; TABIX_BGZIPTABIX as intersectPTATO_bgziptabix; TABIX_BGZIPTABIX as ptatoIndelFilter_bgziptabix; TABIX_BGZIPTABIX as donorVcf_bgziptabix } from '../modules/nf-core/tabix/bgziptabix/main'
 include { TABIX_TABIX as shapeit_tabix } from '../modules/nf-core/tabix/tabix/main'
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 include { BCFTOOLS_ANNOTATE_GNOMAD } from '../modules/local/gnomad/annotate/main'
@@ -15,7 +15,8 @@ include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main'
 include { shapeit5 } from '../modules/local/ShortVariants/ShapeIt_5_1_1/main' 
 include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
 include { mergeABtable } from '../modules/local/ShortVariants/ABtables/MergeABtables/main' 
-include { walker } from '../modules/local/ShortVariants/Walker/3.0.0/main' 
+include { dioscuri } from '../modules/local/ShortVariants/Dioscuri/1.0.0/main'
+include { DIOSCURI_BATCH_REPORT } from '../modules/local/ShortVariants/Dioscuri/1.0.0/batch_report'
 include { getContext } from '../modules/local/ShortVariants/getContext/main' 
 include { sort } from '../modules/local/ShortVariants/bedtools/sort/main' 
 include { closest } from '../modules/local/ShortVariants/bedtools/closest/main' 
@@ -37,7 +38,7 @@ workflow ShortVariants {
     take: 
         input_vcfs
         bams
-        fasta       // reference FASTA + index (Walker QC: 96-channel profiles)
+        fasta       // reference FASTA + index (Dioscuri QC: 96-channel profiles)
         fai
     main:
         // Retrieve the normal id 
@@ -226,22 +227,23 @@ workflow ShortVariants {
         mergeABtable(createABtable.out.groupTuple( by: [0,1] ))
         
         
-        // walker 3.0.0 - per cell with only that cell's BAM (phase C). With params.walker_phased_qc (default) every
-        // cell also gets SHAPEIT's per-chromosome phased VCFs of its donor, for the QC comparison of read-based and
-        // statistical phase (not used for the score); Walker then starts after all SHAPEIT jobs of the donor.
-        if ( params.walker_phased_qc.toString().toBoolean() ) {
-            ch_walker_phased = phased_vcfs
+        // Dioscuri 1.0.0 (replaces Walker 3.0.0, 2026-12-02) - per cell with only that cell's BAM. With
+        // params.dioscuri_phased_qc (default) every cell also gets SHAPEIT's per-chromosome phased VCFs of its donor:
+        // they join read-backed haplotype blocks and feed the phase QC page; Dioscuri then starts after all SHAPEIT
+        // jobs of the donor.
+        if ( params.dioscuri_phased_qc.toString().toBoolean() ) {
+            ch_dioscuri_phased = phased_vcfs
                 .map { donor_id, _sample_id, _chrom, vcf, tbi -> [ donor_id, vcf, tbi ] }
                 .groupTuple( by: 0, size: chroms.size() )
                 // sorted by name: a stable command line, so -resume finds the task again
                 .map { donor_id, vcfs, tbis -> [ donor_id, vcfs.toSorted { f -> f.name }, tbis.toSorted { f -> f.name } ] }
         } else {
-            ch_walker_phased = ch_germline_vcf
+            ch_dioscuri_phased = ch_germline_vcf
                 .map { donor_id, _germline_sample_id, _vcf, _tbi -> [ donor_id, [], [] ] }
         }
         ch_cell_bams = bams
             .map { meta, bam, bai -> [ meta.run_id, meta.id, bam, bai ] }
-        input_walker = ch_germline_vcf
+        input_dioscuri = ch_germline_vcf
             .combine( ch_somatic_vcf, by: 0 )
             .map { donor_id, germline_sample_id, germline_vcf, germline_tbi, sample_id, somatic_vcf, somatic_tbi ->
                 def prefix = "${germline_sample_id}_".toString()
@@ -252,20 +254,29 @@ workflow ShortVariants {
             .map { donor_id, cell, germline_sample_id, germline_vcf, germline_tbi, sample_id, somatic_vcf, somatic_tbi, bam, bai ->
                 [ donor_id, germline_sample_id, germline_vcf, germline_tbi, [ cell ], [ bam ], [ bai ], sample_id, somatic_vcf, somatic_tbi ]
             }
-            .combine( ch_walker_phased, by: 0 )
-        // reference signatures for the Walker QC report (optional resource)
-        def sig_file = params.walker_signatures ? file(params.walker_signatures) : null
+            .combine( ch_dioscuri_phased, by: 0 )
+        // reference signatures for the Dioscuri QC report (optional resource)
+        def sig_file = params.dioscuri_signatures ? file(params.dioscuri_signatures) : null
         if ( sig_file && !sig_file.exists() ) {
-            log.warn "Walker QC: signatures file ${params.walker_signatures} not found - the signature page is skipped"
+            log.warn "Dioscuri QC: signatures file ${params.dioscuri_signatures} not found - the signature pages are skipped"
             sig_file = null
         }
-        walker( input_walker, fasta, fai, ch_normal_id, sig_file ?: [] )
-        walker_bgziptabix( toNfcore( walker.out.walker_out
-            .map{ donor_id, sample_id, walker_vcf, _walker_bed, _walker_txt ->
-                [ donor_id, sample_id, walker_vcf ]
+        // copy-number / LOH regions per cell (optional; columns sample, chrom, start, end[, copy_number, loh]): left out
+        // of Dioscuri's artefact-model fit and flagged (DSR); PTAprob decides the calls there. Until the CNV branch
+        // writes this table (phase D), a table made by hand can be given with params.dioscuri_cnv_table.
+        def cnv_file = params.dioscuri_cnv_table ? file(params.dioscuri_cnv_table, checkIfExists: true) : null
+        dioscuri( input_dioscuri, fasta, fai, ch_normal_id, sig_file ?: [], cnv_file ?: [] )
+        dioscuri_bgziptabix( toNfcore( dioscuri.out.dioscuri_out
+            .map{ donor_id, sample_id, dioscuri_vcf, _dioscuri_bed, _dioscuri_txt ->
+                [ donor_id, sample_id, dioscuri_vcf ]
             }
         ) )
-        ch_walker_vcf = fromNfcore( walker_bgziptabix.out.gz_tbi )
+        ch_dioscuri_vcf = fromNfcore( dioscuri_bgziptabix.out.gz_tbi )
+        // one summary report for all cells of the run (the per-cell QC reports stay)
+        DIOSCURI_BATCH_REPORT( dioscuri.out.qc
+            .map { donor_id, _sample_id, _pdf, tsv -> [ donor_id, tsv ] }
+            .groupTuple( by: 0 )
+            .map { donor_id, tsvs -> [ donor_id, tsvs.toSorted { f -> f.name } ] } )
 
 
         // context beds 
@@ -313,7 +324,7 @@ workflow ShortVariants {
         excludeIndels_bgziptabix( toNfcore( excludeIndels.out ) )
         ch_indel_ptato_vcf = fromNfcore( excludeIndels_bgziptabix.out.gz_tbi )
         // filtered indels (as PTATO v1): <cell>.indels.ptato.filtered.vcf.gz, read by ASAP's interval-list script
-        ptatoIndelFilter( ch_indel_ptato_vcf )
+        ptatoIndelFilter( ch_indel_ptato_vcf.join( ch_dioscuri_vcf, by: [0,1] ) )
         ptatoIndelFilter_bgziptabix( toNfcore( ptatoIndelFilter.out ) )
 
         // SNV 
@@ -330,14 +341,14 @@ workflow ShortVariants {
         ch_snv_ptato_vcf = fromNfcore( test_snv_rf_bgziptabix.out.gz_tbi )
 
         input_ptato_cutoff = ch_snv_ptato_vcf
-            .join( ch_walker_vcf, by: [0,1] )
+            .join( ch_dioscuri_vcf, by: [0,1] )
         ptatoCutoff( input_ptato_cutoff )
         input_ptato_filter = ptatoCutoff.out
             .map{ donor_id, sample_id, _ptato_table, ptaprob_cutoff ->
                 [ donor_id, sample_id, ptaprob_cutoff ]
             }
             .join( ch_snv_ptato_vcf, by: [0,1] )
-            .join( ch_walker_vcf, by: [0,1] )
+            .join( ch_dioscuri_vcf, by: [0,1] )
         ptatoFilter(input_ptato_filter)
         // filtered VCF compressed + indexed, as in PTATO v1 (filter_ptato_vcfs.nf)
         ptatoFilter_bgziptabix( toNfcore( ptatoFilter.out ) )
@@ -366,7 +377,7 @@ workflow ShortVariants {
         intersectPTATO( input_intersect_vcfs )
         intersectPTATO_bgziptabix( toNfcore( intersectPTATO.out ) )
 
-        // summary table per batch (phase B3): per cell SMuRF calls, cutoff, PASS SNVs / indels, Walker flags
+        // summary table per batch (phase B3): per cell SMuRF calls, cutoff, PASS SNVs / indels, Dioscuri decisions
         ch_summary_input = ch_somatic_vcf
             .map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] }
             .join( fromNfcore( ptatoFilter_bgziptabix.out.gz_tbi ).map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] }, by: [0,1] )
@@ -375,13 +386,13 @@ workflow ShortVariants {
             .groupTuple( by: 0 )
         PTATO_SUMMARY( ch_summary_input )
 
-        // annotated donor VCF per batch (phase B3): PTAprob used, PASS/FAIL, Walker score and flag per cell
+        // annotated donor VCF per batch (phase B3): PTAprob used, PASS/FAIL, Dioscuri DS / DSP / DSC / DSR per cell
         def vcf_only = { ch -> ch.map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] } }
         ch_donor_vcf_input = vcf_only.call( ch_snv_ptato_vcf )
             .join( vcf_only.call( fromNfcore( ptatoFilter_bgziptabix.out.gz_tbi ) ), by: [0,1] )
             .join( vcf_only.call( ch_indel_ptato_vcf ), by: [0,1] )
             .join( vcf_only.call( fromNfcore( ptatoIndelFilter_bgziptabix.out.gz_tbi ) ), by: [0,1] )
-            .join( vcf_only.call( ch_walker_vcf ), by: [0,1] )
+            .join( vcf_only.call( ch_dioscuri_vcf ), by: [0,1] )
             .join( ptatoCutoff.out.map{ donor_id, sample_id, _table, cutoff -> [ donor_id, sample_id, cutoff ] }, by: [0,1] )
             .groupTuple( by: 0 )
         PTATO_DONOR_VCF( ch_donor_vcf_input )
@@ -405,7 +416,6 @@ workflow ShortVariants {
             // Do the restarts work correctly for these steps? 
         // Metro flow? 
         // Remove the files and place them correctly in a config file 
-        // Check if for walker you need all bam files or just the file that you target
 }
 
 

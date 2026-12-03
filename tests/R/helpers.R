@@ -28,7 +28,25 @@ write_vcf <- function(name, chrom, pos, ref, alt, fmt, values, header = characte
 }
 ptaprob_header <- '##FORMAT=<ID=PTAprob,Number=3,Type=Float,Description="PTA probability values">'
 gnomad_header <- '##INFO=<ID=GNOMAD_COMMON,Number=A,Type=Integer,Description="Common gnomAD allele">'
-ws_header <- '##FORMAT=<ID=WS,Number=1,Type=Integer,Description="Walker score">'
+# Dioscuri VCF (FORMAT DS / DSP / DSC / DSR; ##dioscuriArtefactModel with the cell's purity, as Dioscuri 1.0.0 writes it)
+dioscuri_header <- function(purity = 0, sample = "CELL_1") {
+  c('##FORMAT=<ID=DS,Number=1,Type=Float,Description="Dioscuri score">',
+    '##FORMAT=<ID=DSP,Number=1,Type=Float,Description="Dioscuri P(artefact)">',
+    '##FORMAT=<ID=DSC,Number=1,Type=String,Description="Dioscuri class">',
+    '##FORMAT=<ID=DSR,Number=1,Type=String,Description="Dioscuri copy-number region">',
+    sprintf(paste0('##dioscuriArtefactModel=<Sample=%s,Type=SNV,Status="fitted",Candidates=500,Prior=0.4,MeanPhi=0.5,',
+                   'PhiGrid="0.1 0.5",PhiWeights="0.2 0.8",Purity=%s,MaxFDR=0.1,FdrThreshold=0.2,Supported=100>'),
+            sample, purity))
+}
+# one record per class: cls = supported / intermediate / contradicted / NA (not scored: no record); region = DSR or NA
+write_dioscuri <- function(name, chrom, pos, ref, alt, cls, region = NA, purity = 0) {
+  region <- rep_len(region, length(pos)); ref <- rep_len(ref, length(pos)); alt <- rep_len(alt, length(pos))
+  s <- !is.na(cls)
+  ds <- c(supported = "25", intermediate = "5", contradicted = "0.2")[cls[s]]
+  dsp <- c(supported = "0.01", intermediate = "0.4", contradicted = "0.95")[cls[s]]
+  write_vcf(name, chrom[s], pos[s], ref[s], alt[s], "GT:DS:DSP:DSC:DSR", paste0("0/1:", ds, ":", dsp, ":", cls[s], ":", ifelse(is.na(region[s]), ".", region[s])),
+            dioscuri_header(purity))
+}
 
 # Runs bin/<script> with Rscript; returns stdout lines, stderr lines and the exit status.
 run_script <- function(script, args) {
