@@ -6,9 +6,11 @@ library(VariantAnnotation)
 }
 source(file.path(.getSourceDir(), "functions", "known_variant.R"))
 source(file.path(.getSourceDir(), "functions", "dioscuri.R"))
+source(file.path(.getSourceDir(), "functions", "annotate.R"))
 
 # Get arguments
-#   ptatoIndelFilter.R <indels.ptato.vcf> <dioscuri.vcf> <out.vcf> [override [purity_warn [known_key [fail_flags]]]]
+#   ptatoIndelFilter.R <indels.ptato.vcf> <dioscuri.vcf> <out.vcf> [override [purity_warn [known_key [fail_flags [all.vcf]]]]]
+# all.vcf: every candidate with the annotation of functions/annotate.R (out.vcf is its PASS subset)
 # Indel PTAprob is 0 or 1 (excludeIndels.R: 1 = on an indel exclude list or a C/T insertion of 5+ bases); PASS =
 # PTAprob <= 0.5, then Dioscuri decides the indels it scores (functions/dioscuri.R; thresholds.ini [PTATO]
 # dioscuri_override): contradicted -> not PASS; supported -> PASS, except an indel set to PTAprob 1 by a rule (the
@@ -24,14 +26,15 @@ known_key <- if (length(args) >= 6) args[6] else ""
 if (known_key == "-") known_key <- ""
 # fail flags (e.g. GATK_1000G_PON; optional, comma-separated, "-" = none): never PASS, counted in the header (as ptatoFilter.R)
 fail_flag_keys <- if (length(args) >= 7) args[7] else ""
+all_vcf_fname <- if (length(args) >= 8) args[8] else ""
 
 ptato_vcf <- readVcf( ptato_vcf_fname )
 
 # A cell without indels: write the header only
 if (nrow(ptato_vcf) == 0) {
   meta(header(ptato_vcf))$PTAprobCutoff <- DataFrame("Value" = '"0.5 (NA - NA)"', row.names = "PTAprobCutoff")
-  outvcf <- file(out_vcf_fname, open="a")
-  writeVcf(ptato_vcf, outvcf)
+  ptato_vcf <- annotate_ptato(ptato_vcf)
+  for (f in c(out_vcf_fname, all_vcf_fname)) if (nzchar(f)) writeVcf(ptato_vcf, file(f, open = "a"))
   quit(save = "no")
 }
 
@@ -61,23 +64,23 @@ ff <- fail_flags(ptato_vcf, fail_flag_keys, would_pass)
 final <- would_pass & !ff$fail
 myfilteredrows <- which(final)
 
-ptatofilter_vcf <- ptato_vcf[myfilteredrows,]
-meta(header(ptatofilter_vcf))$PTATO_FailFlagExcluded <- DataFrame("Value" = ff$header, row.names = "PTATO_FailFlagExcluded")
-meta(header(ptatofilter_vcf))$PTATO_KnownVariantExcluded <- DataFrame(
-  "Value" = paste0('"', known_excluded, ' (INFO/', known_key, ' >= 1, would PASS; not PASS)"'),
-  row.names = "PTATO_KnownVariantExcluded")
-
-ptatofilter_vcf <- dioscuri_info_header(ptatofilter_vcf)
-info(ptatofilter_vcf)$DIOSCURI_CLASS <- cls[myfilteredrows]
-info(ptatofilter_vcf)$DIOSCURI_CNV <- region[myfilteredrows]
-info(ptatofilter_vcf)$PASS_BASIS <- decision$basis[myfilteredrows]
-ptatofilter_vcf <- dioscuri_meta(ptatofilter_vcf,
-  rescued = sum(final & !pass_ptaprob),
-  removed = sum(pass_ptaprob & !decision$pass & !(known | ff$fail)),
-  cnv_region = sum(!is.na(region) & region != "" & !is.na(cls)),
-  purity = purity, purity_warn = purity_warn, override = override)
-
-meta(header(ptatofilter_vcf))$PTAprobCutoff <- DataFrame("Value" = paste0('"', PTAprob_cutoff, ' (', PTAprob_cutoff_conf, ')', '"'), row.names = "PTAprobCutoff")
+all_vcf <- annotate_ptato(ptato_vcf, PTAprob, ifelse(is.na(PTAprob), NA_integer_, 1L), PTAprob_cutoff, pass_ptaprob,
+                          decision, known, ff$fail, dioscuri_vcf_fname, dio, m)
+header_notes <- function(v) {
+  meta(header(v))$PTATO_FailFlagExcluded <- DataFrame("Value" = ff$header, row.names = "PTATO_FailFlagExcluded")
+  meta(header(v))$PTATO_KnownVariantExcluded <- DataFrame(
+    "Value" = paste0('"', known_excluded, ' (INFO/', known_key, ' >= 1, would PASS; not PASS)"'),
+    row.names = "PTATO_KnownVariantExcluded")
+  v <- dioscuri_meta(v,
+    rescued = sum(final & !pass_ptaprob),
+    removed = sum(pass_ptaprob & !decision$pass & !(known | ff$fail)),
+    cnv_region = sum(!is.na(region) & region != "" & !is.na(cls)),
+    purity = purity, purity_warn = purity_warn, override = override)
+  meta(header(v))$PTAprobCutoff <- DataFrame("Value" = paste0('"', PTAprob_cutoff, ' (', PTAprob_cutoff_conf, ')', '"'), row.names = "PTAprobCutoff")
+  v
+}
+ptatofilter_vcf <- header_notes(all_vcf[myfilteredrows,])
+if (nzchar(all_vcf_fname)) writeVcf(header_notes(all_vcf), file(all_vcf_fname, open = "a"))
 
 outvcf <- file(out_vcf_fname, open="a")
 writeVcf(ptatofilter_vcf, outvcf)

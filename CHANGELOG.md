@@ -9,6 +9,106 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### Dioscuri 1.1.0: separate artefact priors for C>T (2026-12-07)
+- Linked-read artefact probability: one prior per cell for C>T at CpG, other C>T and all other SNVs, because PTA
+  artefacts are mostly C>T. New `[Dioscuri] artefact_prior = context` (default); `single` gives the 1.0.0 behaviour.
+- Annotated VCFs carry both: `DIOSCURI_DSP_SINGLE`, `DIOSCURI_CLASS_SINGLE`, `DIOSCURI_DSP_CONTEXT`,
+  `DIOSCURI_CLASS_CONTEXT`. PASS and the PTAprob cutoff use the one set by `artefact_prior`.
+- **Needs the `dioscuri:1.1.0` image.**
+- Results: **change, slightly.** First 12-cell run refitted and re-filtered with both priors: 35,409 -> 35,228 PASS
+  SNVs; among 8 related cells, 2 fewer calls shared by >= 4 cells and 118 fewer private calls. `single` reproduced
+  that run's classes exactly. Not yet run through the pipeline on the HPC.
+
+### CollectWgsMetrics memory 3 -> 4 GB (2026-12-07)
+- Peak 2.5 GB in the second 12-cell run. Results: unchanged.
+
+### Artefact signature renamed to PTA_schweigkofler (2026-12-05)
+- The column `PTA_f_proposed` of the signatures files is now `PTA_schweigkofler` (the same values), also in
+  `[Dioscuri] signature_check`. Outputs of earlier runs keep the old name.
+- **Update the code and `resources/hg38/signatures/dioscuri_signatures.tsv` together:** Dioscuri stops if
+  `signature_check` names a column the file does not have.
+- Results: unchanged (names only).
+
+### PTAprob cutoff: linked-read precision threshold 0.7 (2026-12-05)
+- `[PTATO] dioscuri_min_precision` 0.5 -> 0.7, as in Middelkamp et al. 2023. The linked-read half of the cutoff is used
+  only if its precision reaches this value; otherwise the cosine-similarity half alone sets the cutoff.
+- **Results: change** where the precision lies between 0.5 and 0.7. Checked on the 12 cells of the 2026-12-04 run:
+  one low-burden cell (precision 0.55) moves from cutoff 0.409 to 0.438 and its PASS SNVs change (263 now); the other
+  11 cells have identical PASS SNV sets, and all 12 identical PASS indel sets.
+
+### One complete annotated VCF per cell, plus the filtered subset (2026-12-05)
+- `<cell>.snvs.ptato.vcf.gz` and `<cell>.indels.ptato.vcf.gz` now hold every candidate with INFO: PTATO_STATUS (PASS
+  or the first reason not to), PTATO_PTAPROB (and the model it came from), PTATO_CUTOFF, PTATO_PASS_PTAPROB,
+  PTATO_CONTEXT (SNVs), PASS_BASIS, DIOSCURI_CLASS / _CNV / _DS / _DSP / _DSN / _DSB / _DSF / _DSD. The earlier
+  annotations stay. The `.filtered.vcf.gz` files keep their names and are the PASS subset (they carry the same INFO).
+- Not included: random-forest and allele-balance features; the CNV region of calls Dioscuri did not score.
+- Results: unchanged (annotation only). Checked: synthetic test; on the 12 real cells the PASS sets match the earlier
+  run (except the threshold change above).
+
+### PostQC report (2026-12-05)
+- New step `PTATO_POSTQC` (`params.run.PostQC`, default true): `qc/post/<run>.post.qcreport.pdf` and `.txt`. A batch
+  overview, then two pages per cell: PTAprob and Dioscuri, the cutoff (precision / recall, and the cosine-similarity
+  clustering, now saved as `<cell>.ptatocosine.tsv`), burden against cutoff, 96-channel spectra, signature refit, VAF,
+  status counts, stratification regions, germline and gnomAD SNP recovery, allele-balance correlation between cells.
+  Nothing assumes that cells are related.
+- Germline recovery uses the normal's heterozygous SNVs of the annotated input VCF (GT 0/1, VAF > 0.3, depth >= 10),
+  not the germline VCF of the phasing path, whose private sites are selected for being called in the cells.
+- Results: unchanged. Checked: synthetic test (`tests/tools/test_postqc.py`), stub run (102 tasks), rendered on the 12
+  real cells **without germline recovery** (the germline VCF is not local) - first real test of that part is the next run.
+- Added: relatedness between cells (from the calls alone: >= 50 autosomal SNVs PASS in both and >= 5% of the smaller
+  cell's; `[PostQC]` in `thresholds.ini`), the PTA artefact signature share of each cell (all, shared, private PASS
+  SNVs), and one page per related group with >= 100 shared SNVs: shared and private spectra, signature refit, and the
+  share under each `PTA_*` signature. The artefact signature is the first of `[Dioscuri] signature_check`
+  (PTA_schweigkofler). Checked: synthetic test (two related cells, one unrelated); on the 12 real cells one group of 8,
+  the other 4 unrelated (related pairs share 39-73% of the smaller cell, unrelated at most 2%).
+
+### Resource requests cut to measured use; faster AB tables (2026-12-05)
+- Requests set from the first 12-cell HPC run, for the HPC and Google Batch alike (`configs/base.config`, section 5):
+  alignment metrics 1 CPU / 7 GB (was 8 / 62), dioscuri 4 / 7 (8 / 62), SMuRF 8 / 30 (8 / 62), SHAPEIT5 1 / 3.5
+  (1 / 14.5), AB tables and the small R and bedtools steps 1 / 3.5 (2 / 14.5), SplitVcfs 1 / 7, WGS metrics 1 / 3
+  (1 / 1.5). A memory failure doubles the memory; CPUs stay. Checked: stub run (97 tasks) requests these values; a
+  toy task failing with exit 137 got 7, 14, then 28 GB. Not yet run on real data.
+- AB tables (`bin/functions/AB_somatic.R`): the germline and phased VCFs are read once per 5 Mb block, not once per
+  somatic variant, and handled as plain vectors. Results: the same - byte-identical to the old code on three synthetic
+  datasets, cell and normal phase (about 4x faster there; real data not yet timed). New test across block edges. To
+  confirm on real data: compare the next run's `intermediate/ab` tables with those of the 2026-12-04 run.
+
+### CNV batch step: less memory; note on phased BAF (2026-12-05)
+- The first real run's `PTATO_CNV_BATCH` ran out of memory twice (7 and 14.5 GB) and used 15 GB on the third try. The
+  cause was rasterised points in the karyogram and overview PDFs. They are now drawn as vectors: 7.4 GB -> 0.3 GB on 14
+  cells locally (the overview PDF grows from about 5 to 10 MB).
+- Results: unchanged (plots only). Checked: 20 synthetic tests; a karyogram page looked at.
+- New `docs/PHASED_BAF.md`: what the phased BAF in the CNV plots means.
+
+### SHAPEIT5 writes BCF; new conversion step (2026-12-04)
+- `phase_common` 5.1.1 refuses a `.vcf.gz` output name ("Filename extension ... not recognized"), so every SHAPEIT5
+  task of the first real run failed. It now writes `<sample>.<chrom>.phased.bcf`, and the new `SHAPEIT5_VCF` (bcftools
+  image) makes the `.phased.vcf.gz` the later steps read. Published names are unchanged.
+- Results: unchanged (the earlier module never produced output). Stub runs had not caught it: they do not run the tool.
+- Checked: stub runs; the conversion step run for real on a synthetic BCF, read by the CNV caller. SHAPEIT5 itself not
+  run locally.
+
+### Copy-number / LOH calling, wired in before Dioscuri (2026-12-04)
+- With `run.CNV`: COBALT counts, then per cell `bin/ptato_cnv.py` and per batch `bin/ptato_cnv_batch.py`, after SHAPEIT
+  and before Dioscuri, which gets the batch table (`cnv/<run>.cnv_regions.tsv`). A `dioscuri_cnv_table` given by hand is
+  used instead. Needs no SV calls. Replaces `filter_cobalt.R`, `filter_baf.R` and the CNV part of
+  `integrate_sv_files.R` (files still present, not called). Both steps run in the Dioscuri image.
+- Caller (0.2.0): hidden Markov models on depth and BAF separately, so an LOH region is no longer lost when a low-depth
+  stretch touches it. Depth normalisation as in v1. Cytoband centromeres excluded.
+- Uses SHAPEIT's phasing: per 100 kb the share of reads on one haplotype. It is averaged with the unphased BAF in the
+  LOH model and added to the copy-number model. A gain with balanced haplotypes and depth below 3.5 copies is not
+  called (`high_depth_unconfirmed`). Without phased data the calls are as without this step.
+- Outputs: all regions (for Dioscuri), regions of at least 10 Mb or shared by 3 cells (reports, plots), QC table with
+  noise class, focal amplifications, overview and karyogram PDFs. A cell failing CNV QC keeps only regions that 3
+  passing cells support.
+- New resources (`configs/resources.config`, `cnv`): cytoband centromere CSV and gene BED (required); cancer gene and
+  amplified-gene tables (optional, labels only; not shipped, licensed lists).
+- Results: with `run.CNV`, Dioscuri's artefact model and classes change in cells with copy-number changes or LOH (that
+  is the purpose). With `run.CNV = false` (default) unchanged.
+- Checked: `tests/tools/test_cnv_caller.py` (20 synthetic tests); stub runs (95 tasks; 90 with CNV off); on 14 real
+  cells COBALT + panel and v1's 1 kb depth give the same calls, and unphased calls did not change with the phasing code.
+  **Not checked:** real SHAPEIT phasing, the cell QC limits with phased data, a full run on the HPC.
+
 ### Dioscuri replaces Walker; Dioscuri decides the calls it scores (2026-12-02)
 - **Linked-read step: Dioscuri 1.0.0** (`modules/local/ShortVariants/Dioscuri/1.0.0`, image `dioscuri:1.0.0`, built
   from the Dioscuri repository's Dockerfile) replaces Walker 3.0.0. Same inputs and placement (per cell, its own

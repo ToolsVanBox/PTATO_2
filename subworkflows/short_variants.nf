@@ -6,17 +6,19 @@ include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
 include { GERMLINE_BIALLELIC_SNVS } from '../modules/local/ShortVariants/biallelic_snvs/main'
 include { PTATO_SUMMARY } from '../modules/local/ShortVariants/summary/main'
 include { PTATO_DONOR_VCF } from '../modules/local/ShortVariants/summary/donor_vcf'
-include { TABIX_BGZIPTABIX as SnpSift_bgziptabix; TABIX_BGZIPTABIX as smurf_bgziptabix; TABIX_BGZIPTABIX as dioscuri_bgziptabix; TABIX_BGZIPTABIX as excludeIndels_bgziptabix; TABIX_BGZIPTABIX as test_snv_rf_bgziptabix; TABIX_BGZIPTABIX as ptatoFilter_bgziptabix; TABIX_BGZIPTABIX as intersectPTATO_bgziptabix; TABIX_BGZIPTABIX as ptatoIndelFilter_bgziptabix; TABIX_BGZIPTABIX as donorVcf_bgziptabix } from '../modules/nf-core/tabix/bgziptabix/main'
+include { PTATO_POSTQC } from '../modules/local/ShortVariants/PTATO/postqc/main'
+include { TABIX_BGZIPTABIX as SnpSift_bgziptabix; TABIX_BGZIPTABIX as smurf_bgziptabix; TABIX_BGZIPTABIX as dioscuri_bgziptabix; TABIX_BGZIPTABIX as excludeIndels_bgziptabix; TABIX_BGZIPTABIX as test_snv_rf_bgziptabix; TABIX_BGZIPTABIX as ptatoFilter_bgziptabix; TABIX_BGZIPTABIX as snvComplete_bgziptabix; TABIX_BGZIPTABIX as indelComplete_bgziptabix; TABIX_BGZIPTABIX as intersectPTATO_bgziptabix; TABIX_BGZIPTABIX as ptatoIndelFilter_bgziptabix; TABIX_BGZIPTABIX as donorVcf_bgziptabix } from '../modules/nf-core/tabix/bgziptabix/main'
 include { TABIX_TABIX as shapeit_tabix } from '../modules/nf-core/tabix/tabix/main'
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 include { BCFTOOLS_ANNOTATE_GNOMAD } from '../modules/local/gnomad/annotate/main'
 include { ANNOTATE_EXCLUDE_LISTS } from '../modules/local/exclude_lists/annotate/main'
 include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main' 
-include { shapeit5 } from '../modules/local/ShortVariants/ShapeIt_5_1_1/main' 
+include { shapeit5; SHAPEIT5_VCF } from '../modules/local/ShortVariants/ShapeIt_5_1_1/main' 
 include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
 include { mergeABtable } from '../modules/local/ShortVariants/ABtables/MergeABtables/main' 
-include { dioscuri } from '../modules/local/ShortVariants/Dioscuri/1.0.0/main'
-include { DIOSCURI_BATCH_REPORT } from '../modules/local/ShortVariants/Dioscuri/1.0.0/batch_report'
+include { dioscuri } from '../modules/local/ShortVariants/Dioscuri/1.1.0/main'
+include { PTATO_CNV_CELL; PTATO_CNV_BATCH } from '../modules/local/CNV/ptato_cnv/main'
+include { DIOSCURI_BATCH_REPORT } from '../modules/local/ShortVariants/Dioscuri/1.1.0/batch_report'
 include { getContext } from '../modules/local/ShortVariants/getContext/main' 
 include { sort } from '../modules/local/ShortVariants/bedtools/sort/main' 
 include { closest } from '../modules/local/ShortVariants/bedtools/closest/main' 
@@ -40,6 +42,7 @@ workflow ShortVariants {
         bams
         fasta       // reference FASTA + index (Dioscuri QC: 96-channel profiles)
         fai
+        ch_cobalt        // [ donor_id, cell, COBALT ratio file ]; empty without params.run.CNV
     main:
         // Retrieve the normal id 
         ch_normal_id = bams
@@ -202,7 +205,8 @@ workflow ShortVariants {
             }
             shapeit5( input_germline_vcfs_chroms
                 .map { donor_id, sample_id, vcf, tbi, chrom -> [ donor_id, sample_id, vcf, tbi, chrom ] + per_chrom[chrom] } )
-            ch_phased_raw = shapeit5.out.phased_vcf
+            SHAPEIT5_VCF( shapeit5.out.phased_bcf )
+            ch_phased_raw = SHAPEIT5_VCF.out.phased_vcf
         } else {
             // SHAPEIT4 4.2.2 (as in PTATO 2.0.0 before 2026-11-20; kept for comparison): all resource files staged
             shapeit( input_germline_vcfs_chroms, channel.value( chr_ref_files ), channel.value( chr_maps_files ) )
@@ -227,7 +231,7 @@ workflow ShortVariants {
         mergeABtable(createABtable.out.groupTuple( by: [0,1] ))
         
         
-        // Dioscuri 1.0.0 (replaces Walker 3.0.0, 2026-12-02) - per cell with only that cell's BAM. With
+        // Dioscuri 1.1.0 (replaces Walker 3.0.0, 2026-12-02) - per cell with only that cell's BAM. With
         // params.dioscuri_phased_qc (default) every cell also gets SHAPEIT's per-chromosome phased VCFs of its donor:
         // they join read-backed haplotype blocks and feed the phase QC page; Dioscuri then starts after all SHAPEIT
         // jobs of the donor.
@@ -262,10 +266,38 @@ workflow ShortVariants {
             sig_file = null
         }
         // copy-number / LOH regions per cell (optional; columns sample, chrom, start, end[, copy_number, loh]): left out
-        // of Dioscuri's artefact-model fit and flagged (DSR); PTAprob decides the calls there. Until the CNV branch
-        // writes this table (phase D), a table made by hand can be given with params.dioscuri_cnv_table.
+        // of Dioscuri's artefact-model fit and flagged (DSR); PTAprob decides the calls there.
         def cnv_file = params.dioscuri_cnv_table ? file(params.dioscuri_cnv_table, checkIfExists: true) : null
-        dioscuri( input_dioscuri, fasta, fai, ch_normal_id, sig_file ?: [], cnv_file ?: [] )
+        // params.run.CNV: copy-number / LOH calls per cell (depth + germline-het BAF, phased by SHAPEIT), then per batch.
+        // Dioscuri waits for the batch table. A table given by hand (dioscuri_cnv_table) is used instead of it.
+        ch_cnv_table = channel.value( cnv_file ?: [] )
+        ch_cnv_files = channel.empty()      // [ donor_id, file ] of the CNV stage, for the PostQC report
+        if ( params.run.CNV.toString().toBoolean() ) {
+            def cnv_pon = file( params.cobalt.pon, checkIfExists: true )
+            def cnv_centromeres = file( params.cnv.centromeres, checkIfExists: true )
+            def cnv_genes = file( params.cnv.genes, checkIfExists: true )
+            // one phased VCF per chromosome of the donor
+            ch_cnv_phased = phased_vcfs
+                .map { donor_id, _sample_id, _chrom, vcf, _tbi -> [ donor_id, vcf ] }
+                .groupTuple( by: 0, size: chroms.size() )
+                .map { donor_id, vcfs -> [ donor_id, vcfs.toSorted { f -> f.name } ] }
+            ch_cnv_cells = ch_cobalt
+                .combine( ch_germline_vcf.map { donor_id, _sample_id, vcf, tbi -> [ donor_id, vcf, tbi ] }, by: 0 )
+                .combine( ch_cnv_phased, by: 0 )
+            PTATO_CNV_CELL( ch_cnv_cells, ch_normal_id, cnv_pon, cnv_centromeres )
+            PTATO_CNV_BATCH( PTATO_CNV_CELL.out.cnv
+                    .map { donor_id, _cell, files -> [ donor_id, files ] }
+                    .groupTuple( by: 0 )
+                    .map { donor_id, files -> [ donor_id, files.flatten().toSorted { f -> f.name } ] },
+                cnv_genes, optionalFile( params.cnv.cancer_genes, 'cancer gene list' ),
+                optionalFile( params.cnv.amp_genes, 'amplified-gene table' ), cnv_centromeres )
+            ch_cnv_files = PTATO_CNV_CELL.out.cnv
+                .flatMap { donor_id, _cell, files -> [ files ].flatten().findAll { f -> f.name.endsWith('.cnv.bins.tsv') }.collect { f -> [ donor_id, f ] } }
+            if ( !cnv_file ) {
+                ch_cnv_table = PTATO_CNV_BATCH.out.regions.map { _donor_id, table -> table }.first()
+            }
+        }
+        dioscuri( input_dioscuri, fasta, fai, ch_normal_id, sig_file ?: [], ch_cnv_table )
         dioscuri_bgziptabix( toNfcore( dioscuri.out.dioscuri_out
             .map{ donor_id, sample_id, dioscuri_vcf, _dioscuri_bed, _dioscuri_txt ->
                 [ donor_id, sample_id, dioscuri_vcf ]
@@ -325,7 +357,9 @@ workflow ShortVariants {
         ch_indel_ptato_vcf = fromNfcore( excludeIndels_bgziptabix.out.gz_tbi )
         // filtered indels (as PTATO v1): <cell>.indels.ptato.filtered.vcf.gz, read by ASAP's interval-list script
         ptatoIndelFilter( ch_indel_ptato_vcf.join( ch_dioscuri_vcf, by: [0,1] ) )
-        ptatoIndelFilter_bgziptabix( toNfcore( ptatoIndelFilter.out ) )
+        ptatoIndelFilter_bgziptabix( toNfcore( ptatoIndelFilter.out.ptatofilter_out ) )
+        // every candidate with the PTATO / Dioscuri annotation: published as <cell>.indels.ptato.vcf.gz
+        indelComplete_bgziptabix( toNfcore( ptatoIndelFilter.out.annotated ) )
 
         // SNV 
         somatic_snv_vcfs = SplitVcfs.out
@@ -343,7 +377,7 @@ workflow ShortVariants {
         input_ptato_cutoff = ch_snv_ptato_vcf
             .join( ch_dioscuri_vcf, by: [0,1] )
         ptatoCutoff( input_ptato_cutoff )
-        input_ptato_filter = ptatoCutoff.out
+        input_ptato_filter = ptatoCutoff.out.ptatofilter_out
             .map{ donor_id, sample_id, _ptato_table, ptaprob_cutoff ->
                 [ donor_id, sample_id, ptaprob_cutoff ]
             }
@@ -351,9 +385,11 @@ workflow ShortVariants {
             .join( ch_dioscuri_vcf, by: [0,1] )
         ptatoFilter(input_ptato_filter)
         // filtered VCF compressed + indexed, as in PTATO v1 (filter_ptato_vcfs.nf)
-        ptatoFilter_bgziptabix( toNfcore( ptatoFilter.out ) )
+        ptatoFilter_bgziptabix( toNfcore( ptatoFilter.out.ptatofilter_out ) )
+        // every candidate with the PTATO / Dioscuri annotation: published as <cell>.snvs.ptato.vcf.gz
+        snvComplete_bgziptabix( toNfcore( ptatoFilter.out.annotated ) )
         ptato_filtered_vcfs_tables = fromNfcore( ptatoFilter_bgziptabix.out.gz_tbi )
-            .join( ptatoCutoff.out.map{ donor_id, sample_id, ptato_table, _ptaprob_cutoff -> [ donor_id, sample_id, ptato_table ] }, by: [0,1] )
+            .join( ptatoCutoff.out.ptatofilter_out.map{ donor_id, sample_id, ptato_table, _ptaprob_cutoff -> [ donor_id, sample_id, ptato_table ] }, by: [0,1] )
 
 
         // Intersect ptato
@@ -381,7 +417,7 @@ workflow ShortVariants {
         ch_summary_input = ch_somatic_vcf
             .map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] }
             .join( fromNfcore( ptatoFilter_bgziptabix.out.gz_tbi ).map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] }, by: [0,1] )
-            .join( ptatoCutoff.out.map{ donor_id, sample_id, _table, cutoff -> [ donor_id, sample_id, cutoff ] }, by: [0,1] )
+            .join( ptatoCutoff.out.ptatofilter_out.map{ donor_id, sample_id, _table, cutoff -> [ donor_id, sample_id, cutoff ] }, by: [0,1] )
             .join( fromNfcore( ptatoIndelFilter_bgziptabix.out.gz_tbi ).map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] }, by: [0,1] )
             .groupTuple( by: 0 )
         PTATO_SUMMARY( ch_summary_input )
@@ -393,11 +429,27 @@ workflow ShortVariants {
             .join( vcf_only.call( ch_indel_ptato_vcf ), by: [0,1] )
             .join( vcf_only.call( fromNfcore( ptatoIndelFilter_bgziptabix.out.gz_tbi ) ), by: [0,1] )
             .join( vcf_only.call( ch_dioscuri_vcf ), by: [0,1] )
-            .join( ptatoCutoff.out.map{ donor_id, sample_id, _table, cutoff -> [ donor_id, sample_id, cutoff ] }, by: [0,1] )
+            .join( ptatoCutoff.out.ptatofilter_out.map{ donor_id, sample_id, _table, cutoff -> [ donor_id, sample_id, cutoff ] }, by: [0,1] )
             .groupTuple( by: 0 )
         PTATO_DONOR_VCF( ch_donor_vcf_input )
         donorVcf_bgziptabix( toNfcore( PTATO_DONOR_VCF.out.vcf.map{ run_id, vcf -> [ run_id, run_id, vcf ] } ) )
-        //*/
+
+        // PostQC report per batch (qc/post/): per cell the filtering, burden, spectra, germline recovery and QC
+        if ( params.run.PostQC.toString().toBoolean() ) {
+            def one = { donor_id, _sample_id, file -> [ donor_id, file ] }
+            ch_postqc_files = fromNfcore( snvComplete_bgziptabix.out.gz_tbi ).map{ d, s, vcf, _tbi -> [ d, s, vcf ] }.map( one )
+                .mix( fromNfcore( indelComplete_bgziptabix.out.gz_tbi ).map{ d, s, vcf, _tbi -> [ d, s, vcf ] }.map( one ),
+                      ptatoCutoff.out.ptatofilter_out.flatMap{ d, _s, table, cutoff -> [ [ d, table ], [ d, cutoff ] ] },
+                      ptatoCutoff.out.cosine.map( one ),
+                      dioscuri.out.qc.map{ d, _s, _pdf, tsv -> [ d, tsv ] },
+                      ch_cnv_files )
+                .groupTuple( by: 0 )
+                .map { donor_id, files -> [ donor_id, files.toSorted { f -> f.name } ] }
+            // germline recovery reads the annotated input VCF, not the germline VCF of the phasing path (whose
+            // private sites are selected for being called in the cells)
+            PTATO_POSTQC( ch_postqc_files.combine( ch_germline_source.map{ meta, vcf, tbi -> [ meta.run_id ?: meta.id, vcf, tbi ] }, by: 0 ),
+                          ch_normal_id, thresholds, sig_file ?: [], ch_cnv_table )
+        }
 
         // + merge 
 
@@ -436,4 +488,14 @@ def toNfcore(ch) {
 // nf-core [ meta, gz, tbi ] -> [ donor_id, sample_id, gz, tbi ] (the tuple layout the PTATO steps use)
 def fromNfcore(ch) {
     return ch.map{ meta, gz, tbi -> [ meta.donor_id, meta.sample_id, gz, tbi ] }
+}
+
+
+// A resource file that only adds labels: [] (not staged) with a warning if it is not set or absent.
+def optionalFile(path, what) {
+    if ( !path ) { return [] }
+    def f = file( path )
+    if ( f.exists() ) { return f }
+    log.warn "CNV: ${what} ${path} not found - focal amplifications are labelled without it"
+    return []
 }

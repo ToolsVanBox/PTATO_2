@@ -18,12 +18,13 @@ vkey <- function(v) {
         vapply(rr$ALT, function(x) as.character(x)[1], ""), sep = ":")
 }
 
-# The cell's Dioscuri values per record: data.frame(key, DS, DSP, DSC, DSR) (NA where missing) and the column used.
+# The cell's Dioscuri values per record: data.frame(key, DS, DSP, DSC, DSR) plus the values of
+# both priors (DSPS, DSCS single; DSPX, DSCX context; Dioscuri >= 1.1.0) (NA where missing) and the column used.
 # The Dioscuri VCF keeps the samples of its input VCF; the cell is the column with the most DS values.
 read_dioscuri <- function(fname) {
   v <- readVcf(fname)
   empty <- data.frame(key = character(), DS = numeric(), DSP = numeric(), DSC = character(), DSR = character(),
-                      stringsAsFactors = FALSE)
+                      DSPS = numeric(), DSCS = character(), DSPX = numeric(), DSCX = character(), stringsAsFactors = FALSE)
   if (nrow(v) == 0 || ncol(v) == 0) return(list(df = empty, sample = NA_character_))
   g <- geno(v)
   col <- 1L
@@ -37,7 +38,9 @@ read_dioscuri <- function(fname) {
     x
   }
   df <- data.frame(key = vkey(v), DS = as.numeric(get("DS")), DSP = as.numeric(get("DSP")),
-                   DSC = as.character(get("DSC")), DSR = as.character(get("DSR")), stringsAsFactors = FALSE)
+                   DSC = as.character(get("DSC")), DSR = as.character(get("DSR")),
+                   DSPS = as.numeric(get("DSPS")), DSCS = as.character(get("DSCS")),
+                   DSPX = as.numeric(get("DSPX")), DSCX = as.character(get("DSCX")), stringsAsFactors = FALSE)
   list(df = df, sample = colnames(v)[col])
 }
 

@@ -122,3 +122,21 @@ cut <- file.path(work_dir, "empty.cutoff.txt"); writeLines("NA NA NA", cut)
 check_ok(run_script("ptatoFilter.R", c(empty, dio, cut, "empty_out.vcf")), "ptatoFilter.R (empty)")
 stopifnot(length(vcf_keys("empty_out.vcf")) == 0)
 cat("ptatoFilter.R: all checks passed\n")
+
+# the complete annotated VCF (9th argument): every candidate, with status, PTAprob, cutoff and the Dioscuri values;
+# the filtered VCF is its PASS subset
+ra <- run_filter("0.4 0.38 0.42", "f_sub.vcf", extra = c("True", "0.03", "-", "-", "all.vcf", "BSgenome.Hsapiens.UCSC.hg38"))
+all <- readVcf("all.vcf")
+st <- setNames(info(all)$PTATO_STATUS, vcf_keys("all.vcf"))
+stopifnot(nrow(all) == length(v), identical(sort(names(st)[st == "PASS"]), sort(vcf_keys("f_sub.vcf"))),
+          st[key("removed")] == "Dioscuri_contradicted", st[key("fail")] == "PTAprob_above_cutoff",
+          st[key("missing")] == "No_PTAprob", st[key("rescued")] == "PASS")
+at <- function(field, n) info(all)[[field]][match(key(n), vcf_keys("all.vcf"))]
+stopifnot(all(abs(info(all)$PTATO_CUTOFF - 0.4) < 1e-6), abs(at("PTATO_PTAPROB", "fallback2") - 0.2) < 1e-6,
+          at("PTATO_PTAPROB_MODEL", "fallback3") == 3, at("PTATO_PASS_PTAPROB", "rescued") == 0,
+          at("PTATO_PASS_PTAPROB", "removed") == 1, at("DIOSCURI_DS", "rescued") == 25, at("DIOSCURI_CLASS", "removed") == "contradicted",
+          all(grepl("^[ACGT]\\[[CT]>[ACGT]\\][ACGT]$|N", na.omit(info(all)$PTATO_CONTEXT))), !is.na(at("PTATO_CONTEXT", "pass")))
+# both priors are carried over; fields Dioscuri did not write (here the context ones) stay empty
+stopifnot(at("DIOSCURI_CLASS_SINGLE", "removed") == "contradicted", at("DIOSCURI_DSP_SINGLE", "rescued") == at("DIOSCURI_DSP", "rescued"),
+          is.na(at("DIOSCURI_CLASS_CONTEXT", "removed")))
+cat("ptatoFilter.R: annotated VCF checks passed\n")

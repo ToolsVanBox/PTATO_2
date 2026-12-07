@@ -1,5 +1,5 @@
-// Dioscuri 1.0.0 (linked-read evidence: read and mate-pair linkage to germline hets, noise mixture per cell, learned
-// per-cell artefact model with purity, classes DSC at a per-cell expected FDR, QC report). Replaces Walker 3.0.0
+// Dioscuri 1.1.0 (linked-read evidence: read and mate-pair linkage to germline hets, noise mixture per cell, learned
+// per-cell artefact model with purity, classes DSC at a per-cell expected FDR, context priors for C>T, QC report). Replaces Walker 3.0.0
 // (decided 2026-12-02). Per cell, with only that cell's BAM. Optional inputs:
 //   phased_vcfs / phased_tbis: SHAPEIT's per-chromosome phased VCFs (join read-backed haplotype blocks; phase QC page;
 //                              params.dioscuri_phased_qc); an empty list = not used
@@ -14,7 +14,7 @@
 process dioscuri {
   tag {"dioscuri ${sample_id}"}
   label 'dioscuri'
-  label 'dioscuri_1_0_0'
+  label 'dioscuri_1_1_0'
   label 'process_medium'
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
         'docker://vanboxtelbioinformatics/' + params.containers.dioscuri :

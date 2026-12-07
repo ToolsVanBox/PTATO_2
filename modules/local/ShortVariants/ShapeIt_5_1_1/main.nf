@@ -3,7 +3,8 @@
 // run with a fixed --seed gives identical output (SHAPEIT5 warns "Using multi-threading prevents reproducing a run by
 // specifying --seed"). params.shapeit_threads therefore defaults to 1; chromosomes still run in parallel as tasks.
 // Only this chromosome's genetic map and reference panel (+ index) are staged. Input sites absent from the reference
-// panel are not phased (removed from the output; see the log). Output: bgzipped VCF (format from the .vcf.gz name).
+// panel are not phased (removed from the output; see the log). phase_common 5.1.1 writes BCF (it refuses a .vcf.gz
+// name); SHAPEIT5_VCF below turns it into the bgzipped VCF the later steps read (its image has no bcftools).
 process shapeit5 {
   tag {"shapeit5 ${donor_id} ${chrom}"}
   label 'shapeit'
@@ -16,7 +17,7 @@ process shapeit5 {
     tuple( val(donor_id), val(sample_id), path(vcf_gz), path(tbi), val(chrom), path(reference), path(reference_index), path(gmap) )
 
   output:
-    tuple( val(donor_id), val(sample_id), val(chrom), path("${sample_id}.${chrom}.phased.vcf.gz"), emit: phased_vcf)
+    tuple( val(donor_id), val(sample_id), val(chrom), path("${sample_id}.${chrom}.phased.bcf"), emit: phased_bcf)
     tuple( val(donor_id), val(chrom), path("${sample_id}.${chrom}.shapeit5.log"), emit: log)
 
   script:
@@ -30,12 +31,36 @@ process shapeit5 {
         --map ${gmap} \\
         --thread ${threads} \\
         --seed ${params.shapeit_seed} \\
-        --output ${sample_id}.${chrom}.phased.vcf.gz \\
+        --output ${sample_id}.${chrom}.phased.bcf \\
         --log ${sample_id}.${chrom}.shapeit5.log \\
         ${args}
     """
   stub:
     """
-    touch ${sample_id}.${chrom}.phased.vcf.gz ${sample_id}.${chrom}.shapeit5.log
+    touch ${sample_id}.${chrom}.phased.bcf ${sample_id}.${chrom}.shapeit5.log
+    """
+}
+
+// BCF -> bgzipped VCF (same records and genotypes)
+process SHAPEIT5_VCF {
+  tag {"SHAPEIT5_VCF ${sample_id} ${chrom}"}
+  label 'process_low'
+  container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
+        'https://depot.galaxyproject.org/singularity/' + params.containers.bcftools :
+        'biocontainers/' + params.containers.bcftools }"
+
+  input:
+    tuple( val(donor_id), val(sample_id), val(chrom), path(bcf) )
+
+  output:
+    tuple( val(donor_id), val(sample_id), val(chrom), path("${sample_id}.${chrom}.phased.vcf.gz"), emit: phased_vcf)
+
+  script:
+    """
+    bcftools view --no-version -Oz -o ${sample_id}.${chrom}.phased.vcf.gz ${bcf}
+    """
+  stub:
+    """
+    touch ${sample_id}.${chrom}.phased.vcf.gz
     """
 }

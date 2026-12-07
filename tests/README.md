@@ -22,6 +22,16 @@ BEDs (one with `chr` names) and a `chr`-named panel of normals, runs `bin/annota
 flag; also: a header-only flag without matches, a list without autosomes and a BED given as panel must fail. Needs
 bcftools, tabix, bgzip and python3.
 
+## Copy-number / LOH caller: `python3 tests/tools/test_cnv_caller.py`
+Synthetic cells on two short chromosomes for `bin/ptato_cnv.py`: diploid; copy-neutral LOH without and with a deletion
+inside; loss; gain; low depth without allele loss; depth re-centring; `chr` names; a noisy cell (QC FAIL, header-only
+table); raw BAF values kept for the plots; sites not heterozygous in the normal; COBALT + panel normalisation; the 10 Mb filtered table; and
+`bin/ptato_cnv_batch.py` (a failed cell keeps only batch-supported regions; a short region shared by 3 cells stays in
+the filtered table, a private one does not; both PDFs are written; a focal amplification is found and labelled while a
+broad gain is not; noise metrics and class). With phased data (column `alt_hap`, or a germline VCF plus a phased VCF): a gain that depth alone misses is found; a
+depth step with balanced haplotypes is not called; LOH with phase switch errors; VCF input with the phase taken from the
+normal; reading a table of amplified genes. Needs numpy and matplotlib.
+
 ## Pipeline wiring: stub-test data
 
 Everything under `tests/` is synthetic: empty placeholder files and a header-only VCF with the sample names
@@ -34,4 +44,4 @@ Two stub checks (run from anywhere):
   thresholds_ini and the publish switches set like a real run.config; results must land in
   `tests/output_runconfig/TESTRUN/`, no "null value" warning may appear, and
   `find tests/output_runconfig/TESTRUN/intermediate -type f | wc -l` must be 0 (the run.config switches win).
-- `--gnomad_annotation false` on the command line: 91 tasks instead of 92 (92 since the Dioscuri batch report, 2026-12-02) (no BCFTOOLS_ANNOTATE_GNOMAD; 2026-11-27, with ANNOTATE_EXCLUDE_LISTS). `--gatk_pon_annotation false`: ANNOTATE_EXCLUDE_LISTS stages the two indel lists only.
+- `--gnomad_annotation false` on the command line: 96 tasks instead of 97 (95 since the CNV calling steps, 97 since SHAPEIT5_VCF, 2026-12-04) (no BCFTOOLS_ANNOTATE_GNOMAD; 2026-11-27, with ANNOTATE_EXCLUDE_LISTS). `--gatk_pon_annotation false`: ANNOTATE_EXCLUDE_LISTS stages the two indel lists only.

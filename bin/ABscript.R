@@ -11,6 +11,8 @@
 sourcedir <- .getSourceDir()
 
 library(VariantAnnotation)
+# AB_somatic.R reads the VCFs in blocks (2026-12-05). Nextflow -resume sees changes to this file, not to the sourced
+# functions/ files: change a line here when those change the way the table is computed.
 source(paste(sourcedir,"/functions/create_empty_ab_table.R",sep=""), chdir = T)
 source(paste(sourcedir,"/functions/AB_somatic.R",sep=""), chdir = T)
 

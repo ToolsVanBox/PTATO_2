@@ -59,23 +59,23 @@ workflow PTATO {
         ch_calling_vcf = ch_input_vcf
     }
 
-    // Variant calling 
-    if ( params.run.ShortVariants.toString().toBoolean() ){
-        ShortVariants( ch_calling_vcf, ch_input_bams, fasta, fai )
-    }
-
-
-    // Filter variants 
-
-    // CNV calling 
+    // Read counts for copy-number calling (COBALT). The calls themselves are made inside ShortVariants, between
+    // phasing (SHAPEIT) and Dioscuri, which reads them.
+    ch_cobalt = channel.empty()
     if ( params.run.CNV.toString().toBoolean() ){
         CNVs( ch_input_bams, ch_calling_vcf, ch_fasta, ch_fai, ch_dict )
+        ch_cobalt = CNVs.out.cobalt
+    }
+
+    // Variant calling (with CNV / LOH calling when run.CNV)
+    if ( params.run.ShortVariants.toString().toBoolean() ){
+        ShortVariants( ch_calling_vcf, ch_input_bams, fasta, fai, ch_cobalt )
     }
 
 
     // SV calling 
 
-    // PostQC 
+    // PostQC: PTATO_POSTQC runs at the end of ShortVariants (params.run.PostQC)
 
 
 
@@ -156,8 +156,8 @@ def checkThresholds() {
     if ( missing ) {
         error( "thresholds file ${params.thresholds_ini} lacks: ${missing.join(', ')}" )
     }
-    if ( !params.dioscuri_cnv_table ) {
-        log.warn "No dioscuri_cnv_table: Dioscuri runs without copy-number / LOH regions. Cells with copy-number changes or LOH need them (they bias the artefact model and the PASS calls otherwise); give a table until the CNV branch provides one."
+    if ( !params.dioscuri_cnv_table && !params.run.CNV.toString().toBoolean() ) {
+        log.warn "Neither run.CNV nor dioscuri_cnv_table: Dioscuri runs without copy-number / LOH regions. Cells with copy-number changes or LOH need them (they bias the artefact model and the PASS calls otherwise)."
     }
     log.info "Thresholds : ${params.thresholds_ini} ([PTATO] dioscuri_override = ${ini.PTATO.dioscuri_override ?: 'True'}, dioscuri_min_precision = ${ini.PTATO.dioscuri_min_precision})"
 }

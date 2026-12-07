@@ -10,6 +10,8 @@ process ptatoFilter {
 
   output:
     tuple( val(donor_id), val(sample_id), path("${sample_id}.snvs.ptato.filtered.vcf"), emit: ptatofilter_out)
+    // every candidate with the PTATO / Dioscuri annotation (the filtered VCF is its PASS subset)
+    tuple( val(donor_id), val(sample_id), path("${sample_id}.snvs.ptato.annotated.vcf"), emit: annotated)
 
   script:
     // PASS: Dioscuri decides the calls it classes supported / contradicted (outside copy-number regions), PTAprob <=
@@ -17,10 +19,10 @@ process ptatoFilter {
     // dioscuri_purity_warn, known_variant_info, fail_info_flags
     def args = task.ext.args ?: ''
     """
-    ptatoFilter.R ${ptato_vcf} ${dioscuri_vcf} ${ptaprob_cutoff} ${sample_id}.snvs.ptato.filtered.vcf ${args}
+    ptatoFilter.R ${ptato_vcf} ${dioscuri_vcf} ${ptaprob_cutoff} ${sample_id}.snvs.ptato.filtered.vcf ${args} ${sample_id}.snvs.ptato.annotated.vcf ${params.ref_genome}
     """
   stub:
     """
-    touch ${sample_id}.snvs.ptato.filtered.vcf
+    touch ${sample_id}.snvs.ptato.filtered.vcf ${sample_id}.snvs.ptato.annotated.vcf
     """
 }

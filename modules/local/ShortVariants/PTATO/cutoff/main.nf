@@ -10,6 +10,7 @@ process ptatoCutoff {
 
   output:
     tuple( val(donor_id), val(sample_id), path("${sample_id}.ptatotable.txt"), path("${sample_id}.ptaprobcutoff.txt"), emit: ptatofilter_out)
+    tuple( val(donor_id), val(sample_id), path("${sample_id}.ptatocosine.tsv"), optional: true, emit: cosine)
 
   script:
     def args = task.ext.args ?: ''
@@ -19,7 +20,7 @@ process ptatoCutoff {
     """
   stub:
     """
-    touch ${sample_id}.ptatotable.txt
+    touch ${sample_id}.ptatotable.txt ${sample_id}.ptatocosine.tsv
     echo "0.5 NA NA" > ${sample_id}.ptaprobcutoff.txt
     """
 }

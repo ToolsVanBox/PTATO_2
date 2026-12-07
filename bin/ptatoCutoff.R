@@ -222,8 +222,26 @@ if ( length(grep("indels.ptato",ptato_vcf_fname)) > 0 ) {
   }
   if (is.nan(PTAprob_cutoff_cluster)) PTAprob_cutoff_cluster <- NA
 
+  # For the PostQC report: the cosine similarities between the PASS profiles of all cutoffs (without the added noise)
+  # and the four clusters the cutoff rule makes of them. Written next to the ptatotable; changes no result.
+  tryCatch({
+    profiles <- profiles_at(base_prob)
+    sim <- cos_sim_matrix(profiles, profiles)
+    sub <- sim[8:nrow(sim), 8:ncol(sim)]
+    empty <- which(rowSums(sub, na.rm = TRUE) == 0)
+    if (length(empty) > 0) sub <- sub[-empty, -empty]
+    clusters <- cutree(hclust(dist(sub), method = "complete"), k = 4)
+    cl <- clusters[rownames(sim)]
+    out <- data.frame(cutoff = grid, n_pass = colSums(profiles), cluster = unname(cl), round(sim, 5), check.names = FALSE)
+    cosine_fname <- sub("ptatotable\\.txt$", "ptatocosine.tsv", out_table_fname)
+    if (cosine_fname == out_table_fname) cosine_fname <- paste0(out_table_fname, ".cosine.tsv")
+    writeLines(c(paste0("# cosine_cutoff\t", PTAprob_cutoff_cluster),
+                 paste0("# replicate_cutoffs\t", paste(replicate_cutoffs, collapse = ","))), cosine_fname)
+    suppressWarnings(write.table(out, cosine_fname, append = TRUE, quote = FALSE, sep = "\t", row.names = FALSE))
+  }, error = function(e) message("ptatoCutoff.R: clustering table not written (", conditionMessage(e), ")"))
+
   # Calculate the final PTAprob cutoff.
-  # If the precision-recall of the linked-read (Dioscuri) cutoff is too low (< prec_cutoff, thresholds.ini [PTATO] dioscuri_min_precision, normally 0.5), only the Cosine Similarity cutoff is taken as the final cutoff. Else the mean of the linked-read and cosine similarity cutoff is taken as the final PTAprob cutoff
+  # If the precision-recall of the linked-read (Dioscuri) cutoff is too low (< prec_cutoff, thresholds.ini [PTATO] dioscuri_min_precision, normally 0.7), only the Cosine Similarity cutoff is taken as the final cutoff. Else the mean of the linked-read and cosine similarity cutoff is taken as the final PTAprob cutoff
   # Phase B1: prec_cutoff compared as a number (v1 compared with the string); if the cosine cutoff is NA and the
   # linked-read cutoff is usable, it is used alone; if neither, NA (ptatoFilter.R then uses 0.5).
   precision <- mean(prec_rec$precision)

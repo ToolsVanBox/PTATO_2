@@ -3,12 +3,11 @@ nextflow.enable.dsl=2
 
 // Include modules 
 include { CountBamLinesApplication } from '../modules/local/CNV/countbamlinesapplication/main'
-include { FilterCobalt } from '../modules/local/CNV/filtercobalt/main'
 
 workflow CNVs {
     take: 
         bams
-        _germline_vcfs   // not used yet (BAF filtering, phase D)
+        _germline_vcfs   // not used: the caller reads the germline VCF after phasing
         genome_fasta
         genome_fai
         genome_dict
@@ -41,12 +40,8 @@ workflow CNVs {
         def gc_profile = file( params.cobalt.gc_profile, checkIfExists: true )
         CountBamLinesApplication( input_cobalt, genome_fasta, genome_fai, genome_dict, gc_profile )
 
-        // Filter results from cobalt 
-        def _centromeres = file( params.svs.centromeres, checkIfExists: true )
-        def _cytoband = file( params.svs.cytoband, checkIfExists: true )
-        def _cobalt_pon = file( params.cobalt.pon, checkIfExists: true )
-        //Something seems wrong with the script
-        //FilterCobalt( CountBamLinesApplication.out.cobalt_ratio_file, centromeres, cytoband, cobalt_pon )
-
-        // Filter BAF 
+    emit:
+        // [ donor_id, cell, <cell>.cobalt.ratio.tsv ] for the copy-number caller (subworkflows/short_variants.nf)
+        cobalt = CountBamLinesApplication.out.cobalt_ratio_file
+            .map { donor_id, _normal_id, tumor_id, ratio -> [ donor_id, tumor_id, ratio ] }
 }

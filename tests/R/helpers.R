@@ -34,6 +34,8 @@ dioscuri_header <- function(purity = 0, sample = "CELL_1") {
     '##FORMAT=<ID=DSP,Number=1,Type=Float,Description="Dioscuri P(artefact)">',
     '##FORMAT=<ID=DSC,Number=1,Type=String,Description="Dioscuri class">',
     '##FORMAT=<ID=DSR,Number=1,Type=String,Description="Dioscuri copy-number region">',
+    '##FORMAT=<ID=DSPS,Number=1,Type=Float,Description="Dioscuri P(artefact), single prior">',
+    '##FORMAT=<ID=DSCS,Number=1,Type=String,Description="Dioscuri class, single prior">',
     sprintf(paste0('##dioscuriArtefactModel=<Sample=%s,Type=SNV,Status="fitted",Candidates=500,Prior=0.4,MeanPhi=0.5,',
                    'PhiGrid="0.1 0.5",PhiWeights="0.2 0.8",Purity=%s,MaxFDR=0.1,FdrThreshold=0.2,Supported=100>'),
             sample, purity))
@@ -44,7 +46,7 @@ write_dioscuri <- function(name, chrom, pos, ref, alt, cls, region = NA, purity 
   s <- !is.na(cls)
   ds <- c(supported = "25", intermediate = "5", contradicted = "0.2")[cls[s]]
   dsp <- c(supported = "0.01", intermediate = "0.4", contradicted = "0.95")[cls[s]]
-  write_vcf(name, chrom[s], pos[s], ref[s], alt[s], "GT:DS:DSP:DSC:DSR", paste0("0/1:", ds, ":", dsp, ":", cls[s], ":", ifelse(is.na(region[s]), ".", region[s])),
+  write_vcf(name, chrom[s], pos[s], ref[s], alt[s], "GT:DS:DSP:DSC:DSR:DSPS:DSCS", paste0("0/1:", ds, ":", dsp, ":", cls[s], ":", ifelse(is.na(region[s]), ".", region[s]), ":", dsp, ":", cls[s]),
             dioscuri_header(purity))
 }
 

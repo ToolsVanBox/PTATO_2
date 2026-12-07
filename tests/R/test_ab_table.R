@@ -54,4 +54,28 @@ stopifnot(identical(read.table("ab_empty.txt", header = TRUE), cell))
 # an unknown phase sample is an error
 res <- run_ab("ab_bad.txt", "NOT_A_SAMPLE")
 stopifnot(res$status != 0)
+
+# candidates in different 5 Mb read blocks, on both sides of a block edge and near the chromosome start: each takes
+# exactly the sites within 200 kb of it
+cand <- as.integer(c(50000, 4999990, 5000010, 12000000))
+offsets <- c(-250000, -199000, seq(-30000, 30000, length.out = 20), 199000, 250000)
+pos2 <- sort(unique(as.integer(round(outer(offsets, c(50000, 5000000, 12000000), "+")))))
+pos2 <- setdiff(pos2[pos2 > 0], cand)
+m <- length(pos2)
+depths <- function() { a <- rbinom(m, 20, 0.5); paste0("0/1:", 20 - a, ",", a) }
+germline <- write_vcf("germline2.vcf", rep("chr1", m), pos2, "A", "G", "GT:AD", paste0(depths(), "\t", depths()),
+                      ad_header, sample = samples)
+phased <- write_vcf("phased2.vcf", rep("chr1", m), pos2, "A", "G", "GT", rep("0|1\t0|1", m), sample = samples)
+somatic <- write_vcf("somatic2.vcf", rep("chr1", 4), cand, "C", "T", "GT:AD", rep("0/0:20,0\t0/1:10,10", 4),
+                     ad_header, sample = samples)
+res <- run_ab("ab_blocks.txt")
+check_ok(res, "ABscript.R (several blocks)")
+tab <- read.table("ab_blocks.txt", header = TRUE)
+used <- round(tab$n_farther / tab$p_farther)
+counts <- read.table("ab_blocks.txt", header = TRUE)$end
+stopifnot(identical(as.integer(counts), cand))
+informative <- tab$n_farther > 0
+expected <- vapply(cand, function(p) sum(abs(pos2 - p) <= 200000), 0L)
+stopifnot(sum(informative) >= 3, all(used[informative] <= expected[informative]),
+          all(expected[informative] - used[informative] <= 2))   # sites with VAF 0 or 1 are left out by design
 cat("ABscript.R: all checks passed\n")

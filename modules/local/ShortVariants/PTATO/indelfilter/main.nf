@@ -13,16 +13,17 @@ process ptatoIndelFilter {
 
   output:
     tuple( val(donor_id), val(sample_id), path("${sample_id}.indels.ptato.filtered.vcf"), emit: ptatofilter_out)
+    tuple( val(donor_id), val(sample_id), path("${sample_id}.indels.ptato.annotated.vcf"), emit: annotated)
 
   script:
     // ext.args: thresholds.ini [PTATO] dioscuri_override, dioscuri_purity_warn, known_variant_info, fail_info_flags
     def args = task.ext.args ?: ''
     """
-    ptatoIndelFilter.R ${vcf} ${dioscuri_vcf} ${sample_id}.indels.ptato.filtered.vcf ${args}
+    ptatoIndelFilter.R ${vcf} ${dioscuri_vcf} ${sample_id}.indels.ptato.filtered.vcf ${args} ${sample_id}.indels.ptato.annotated.vcf
     """
 
   stub:
     """
-    touch ${sample_id}.indels.ptato.filtered.vcf
+    touch ${sample_id}.indels.ptato.filtered.vcf ${sample_id}.indels.ptato.annotated.vcf
     """
 }

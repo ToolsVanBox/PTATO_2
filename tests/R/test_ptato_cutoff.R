@@ -120,4 +120,9 @@ indel_vcf <- file.path(work_dir, "CELL_1.indels.ptato.vcf.gz")
 invisible(file.copy(c(scored, paste0(scored, ".tbi")), c(indel_vcf, paste0(indel_vcf, ".tbi"))))
 i <- cutoff(indel_vcf)
 stopifnot(i$tok[3] == "NA", i$tok[1] == i$tok[2], i$num[1] == a$num[2])
+# the clustering table for the PostQC report: one row per cutoff of the grid, four clusters, a square similarity matrix
+stopifnot(file.exists("table.txt.cosine.tsv"))
+cos <- read.delim("table.txt.cosine.tsv", comment.char = "#", check.names = FALSE)
+stopifnot(nrow(cos) == 29, ncol(cos) == 3 + 29, setequal(na.omit(unique(cos$cluster)), 1:4),
+          grepl("^# cosine_cutoff", readLines("table.txt.cosine.tsv", n = 1)))
 cat("ptatoCutoff.R: all checks passed\n")
