@@ -90,7 +90,11 @@ wgsmetrics_merged3_m$sample_nr = factor(wgsmetrics_merged3_m$sample_nr, levels =
 
 # Read alignment file for nr of reads and mismatch rate
 alignment_metrics_merged_l <- lapply(seq(length(alignment_files)), function(n_samp) {
-    alignment_metrics <- read.delim(alignment_files[n_samp], skip = 6, header = T, nrows = 1)
+    alignment_metrics <- read.delim(alignment_files[n_samp], skip = 6, header = T, nrows = 3)
+    # Picard writes FIRST_OF_PAIR, SECOND_OF_PAIR and PAIR (paired-end) or UNPAIRED (single-end): use the whole-library row,
+    # not the first row (read 1 only, half of the reads)
+    alignment_metrics <- alignment_metrics[alignment_metrics$CATEGORY == ifelse("PAIR" %in% alignment_metrics$CATEGORY, "PAIR", "UNPAIRED"), , drop = FALSE]
+    stopifnot(nrow(alignment_metrics) == 1)
     alignment_metrics$sample <- samples[n_samp]
     alignment_metrics
 })

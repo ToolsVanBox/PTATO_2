@@ -9,6 +9,96 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### Dioscuri 1.1.1: bug fixes (2026-12-10)
+- Image and module switched from 1.1.0 to 1.1.1 (single-number AD, CNV-table checks, multi-allelic somatic records,
+  low-quality inserted bases and adjacent insertion + deletion, warning for signatures without a reference). Details:
+  Dioscuri `CHANGELOG.md`. No options, outputs or VCF fields changed.
+- **Needs the `dioscuri:1.1.1` image** (also runs the CNV and PostQC steps).
+- Results: unchanged for biallelic records except some indel candidates (Dioscuri changelog).
+
+### Documentation (2026-12-10)
+- `docs/PTATO_SNV_VCF_fields.pdf`: fields and flags of the complete SNV VCF (`docs/make_vcf_fields_pdf.py`).
+
+### PostQC report: readability changes (2026-12-10)
+- Square heatmaps; cluster boundaries on the cutoff cosine heatmap; the cluster panel also shows the range of the noisy
+  repeats, the noise-free cluster 3 mean and the linked-read cutoff; legends name the cutoff line.
+- Overview table: gHet-linked share of PASS SNVs, clonal rescue count, germline het indel recovery, footnotes on what is
+  and is not corrected for callability. `.txt`: `rescued` / `removed` renamed `dioscuri_rescued` / `dioscuri_removed`.
+- Spectrum titles give the cosine to PASS, Not PASS and the PTA artefact signature.
+
+### Clonal rescue of SNVs confirmed in other cells of the batch (2026-12-10)
+- New step `PTATO_CLONAL_RESCUE` (`bin/ptato_clonal_rescue.py`), run config `clonal_rescue` (default true), settings in thresholds.ini `[PTATO] clonal_rescue_*`. A SNV
+  that is PASS in >= 2 cells is marked `INFO/PTATO_CLONAL_RESCUE` (+ `PTATO_RESCUE_ANCHORS`) in every other cell with >= 2
+  variant reads whose only problem is PTAprob above the cutoff, LowGQ or LowCov. Never: Dioscuri contradicted, known, fail flag.
+- Only the complete VCFs (`<cell>.snvs.ptato.vcf.gz`) change: cells that were no candidate get the record added
+  (`PTATO_STATUS=Not_a_candidate_<filter>`). Filtered VCFs, summary and donor VCF are unchanged; the PostQC report counts the rescued calls. New
+  `ptato/snvs/<run>.clonal_rescue.tsv`. Select calls by `PTATO_STATUS` (not FILTER): rescued = the flag, lower confidence.
+- Evidence (12-cell batch, offline): ~3,250 calls (~+9%), cell tree suggests < 1% false; with one anchor ~11%, not used.
+- Checked: `tests/clonal_rescue/check.py` (synthetic), stub run with the step on and off. Not yet run on real data.
+
+### COBALT: no JVM performance file (2026-12-10)
+- `CountBamLinesApplication` runs Java with `-XX:-UsePerfData`. Some first attempts crashed within milliseconds (exit 139,
+  SIGBUS in libc during JVM start, on different nodes). The crash is Java zeroing a new 32 KB mapping, the size of its
+  memory-mapped hsperfdata file: most likely the node's temporary folder was full (inferred from the crash registers). The option only switches off JVM statistics. Results: unchanged.
+
+### COBALT starts on 4 CPUs; SHAPEIT5 CPUs follow `shapeit_threads` (2026-12-09)
+- `CountBamLinesApplication`: one ladder step up (4 CPU / 30 GB; was 2 CPU / 14.5 GB). On the 12-cell batch: 2 CPU 38-68 min, 4 CPU 24 min (retries), peak 10 GB.
+  The exit-139 failures seen on the first attempt are unrelated (the process died within milliseconds). Results: unchanged.
+- `shapeit5`: `cpus` = `params.shapeit_threads` (was fixed 1). Default stays 1 (reproducible); more threads are faster but not bit-reproducible: to be tested before changing the default.
+
+### BAM QC report: whole-library row of the alignment summary (2026-12-09)
+- `bin/PTA_QC_report.R` read the first data row of Picard's alignment summary (FIRST_OF_PAIR, read 1 only: half of the
+  reads) for the read counts and error rates. It now takes the `PAIR` row (`UNPAIRED` for single-end data) and stops if
+  that does not give exactly one row. Fix taken from the corrected script found in ASAP-side QC work (audit/BAM_QC).
+  Results: only the QC report changes (read counts ~2x); no calls change. Not run on real data here.
+
+### One-pass annotation (gnomAD + exclude lists), now the default (2026-12-09)
+- Checked on the 12-cell run (6,380,271 records): records and header identical to the two steps (`tools/compare_annotation.sh`);
+  the annotation took 27 min instead of about 1 h, the run 1 h 37 min instead of 2 h 37 min. Switch back with `annotate_single_pass = false`.
+- `params.annotate_single_pass` (default true): `ANNOTATE_BATCH_VCF` builds both key tables from the sites in parallel and
+  writes the gnomAD marker and the exclude-list flags in one pass over the genotypes (`bin/annotate_batch_vcf.sh`, with
+  `bin/gnomad_keys.sh`; `KEYS_ONLY` mode in `annotate_exclude_lists.sh`). Expected: same output as the two steps
+  (`tests/annotate_batch/check.sh` on synthetic data: identical; `tools/compare_annotation.sh` for real data), less time.
+- Switches in `run-template.config` (advanced section): `annotate_single_pass`, and the new `indel_exclude_lists` (default true; false = the Middelkamp / CriticalMass
+  flags are not set, so no indel is excluded by them). With `gnomad_annotation` and `gatk_pon_annotation` each part of the annotation can be left out; with all off no step runs.
+- `annotate_exclude_lists.sh`: bcftools threads for its output (THREADS), as the gnomAD step.
+- Timestamps per stage in `.command.err`. Results: unchanged (checked on synthetic data only).
+- Key tables from a sites-only copy: `annotate_batch_vcf.sh` writes `sites.bcf` (no genotypes) once and both key steps read that,
+  not the full genotype VCF several times (first 12-cell measurement: keys 20 of 27 min). Expected: same output; speed-up not yet measured.
+
+### PreQC off by default (2026-12-09)
+- `run.PreQC = false` (default and in `run-template.config`): ASAP runs the same Picard BAM metrics. Set `PreQC = true` to
+  run them in PTATO (`qc/pre/`, QC report). On the 5 Dec batch they were 21 of 44 task hours (not on the critical path).
+- Results: unchanged for the calls; `qc/pre/` is no longer in the output unless switched on.
+
+### Output folder is out_dir; versions in VCF headers (2026-12-09)
+- Results are published directly in `<out_dir>/` (`qc/`, `ptato/`, `cnv/`, ...), as in ASAP: the `<run_id>` (donor) folder is
+  gone, and so is `params.donor_id`. `log/` and `work/` were already in `<out_dir>/`. Consumers (ASAP's re-genotyping
+  script, comparison tools) read `<out_dir>/ptato/snvs/<cell>/...`. File names still start with `<run_id>.`.
+- `##PTATO_version=<version>` in the filtered SNV and indel VCFs and in the donor VCF (every task gets the env variable
+  `PTATO_VERSION`, set in `nextflow.config`: keep it equal to `manifest.version`). SMuRF writes `##SMuRFVersion` itself
+  (SMuRF >= 5.0.0; it was missing before, only `##SMuRFCmd`), which the final VCFs inherit.
+- Results: unchanged (paths and header lines only).
+
+### SMuRF 5.0.0-rc1: cell counts from GATK's AD (2026-12-09)
+- `[SMuRF] cell_counts_snv / cell_counts_indel = AD` (default): the cells' ALT/REF reads (CAD, VAF) come from FORMAT/AD
+  instead of a BAM recount; the normal is still counted in the BAM. An SNV cell with exactly `min_alt_reads` reads is
+  counted in the BAM by fragments; an indel cell then is no carrier. New FORMAT/CS (AD or BAM). `BAM` gives the 4.x counts.
+- SMuRF step 20x faster on the 5 Dec batch (about 10 min instead of 3 h 24 min).
+- Testing: two runs, indel cell GQ 99 (`assets/thresholds.ini`) and 20 (a copy with `indel_gq_heterozygous = 20` and `indel_gq_homozygous = 10`, as in the SMuRF test run).
+- **Needs the `smurf:5.0.0-rc2` image** (`configs/containers.config`; rc1 plus the `##SMuRFVersion` header, calls unchanged).
+- Results: **change** (about +1% SNV sites, about +26% indel sites before PTATO's filters, mostly longer indels).
+
+### SMuRF 4.2.0: counts per DNA fragment, compressed VCF (2026-12-07)
+- `[SMuRF] count_fragments = True`: the two mates of a pair count once, so one molecule can no longer satisfy
+  `min_alt_reads = 2`; mates that disagree count as neither. A read with the site at its first base is now counted.
+- SMuRF's all-records VCF is `<run_id>.SMuRF.vcf.gz` + `.tbi` (germline, published only with `publish_germline`).
+- Speed: only contigs with records are processed (the header has 2411), each with only its own blacklist positions;
+  `SMuRF timing:` lines in the task's `.command.err`.
+- **Needs the `smurf:4.2.0` image.**
+- Results: **change** (CAD, VAF, and calls that depend on them); size of the change not yet measured. Checked with
+  SMuRF's synthetic tests only; not yet run on the HPC.
+
 ### Dioscuri 1.1.0: separate artefact priors for C>T (2026-12-07)
 - Linked-read artefact probability: one prior per cell for C>T at CpG, other C>T and all other SNVs, because PTA
   artefacts are mostly C>T. New `[Dioscuri] artefact_prior = context` (default); `single` gives the 1.0.0 behaviour.

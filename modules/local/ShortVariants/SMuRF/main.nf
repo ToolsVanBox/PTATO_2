@@ -14,7 +14,7 @@ process smurf {
     path( thresholds )
     path( blacklist )
   output:
-    tuple val(donor_id), path("${germline_sample_id}.SMuRF.vcf"), emit: smurf_vcf
+    tuple val(donor_id), path("${germline_sample_id}.SMuRF.vcf.gz"), path("${germline_sample_id}.SMuRF.vcf.gz.tbi"), emit: smurf_vcf
     tuple val(donor_id), path("${germline_sample_id}.SMuRF.filtered.vcf"), emit: smurf_filtered_vcf
     tuple val(donor_id), path("${germline_sample_id}_*.SMuRF.filtered.vcf"), emit: smurf_filtered_single_vcf
 
@@ -40,7 +40,7 @@ process smurf {
     def cells = (bam_sample_ids instanceof List ? bam_sample_ids : [bam_sample_ids]).findAll { s -> s != bulk_name }
     def per_cell = cells.collect { s -> "touch ${germline_sample_id}_${s}.SMuRF.filtered.vcf" }.join("\n    ")
     """
-    touch ${germline_sample_id}.SMuRF.vcf ${germline_sample_id}.SMuRF.filtered.vcf
+    touch ${germline_sample_id}.SMuRF.vcf.gz ${germline_sample_id}.SMuRF.vcf.gz.tbi ${germline_sample_id}.SMuRF.filtered.vcf
     ${per_cell}
     """
 }

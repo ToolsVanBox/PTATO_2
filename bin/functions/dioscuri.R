@@ -105,6 +105,8 @@ dioscuri_info_header <- function(v) {
 # Counts for the header of the filtered VCF (read by ptato_summary.py)
 dioscuri_meta <- function(v, rescued, removed, cnv_region, purity, purity_warn, override) {
   m <- function(name, value) DataFrame("Value" = value, row.names = name)
+  # pipeline version (env PTATO_VERSION, set in nextflow.config) for traceability
+  meta(header(v))$PTATO_version <- m("PTATO_version", Sys.getenv("PTATO_VERSION", "unknown"))
   meta(header(v))$PTATO_DioscuriOverride <- m("PTATO_DioscuriOverride", if (override) "on" else "off")
   meta(header(v))$PTATO_DioscuriRescued <- m("PTATO_DioscuriRescued",
     paste0('"', rescued, ' (Dioscuri supported, PTAprob above the cutoff: PASS)"'))

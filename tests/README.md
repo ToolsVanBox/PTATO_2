@@ -42,6 +42,6 @@ Two stub checks (run from anywhere):
 - `nextflow run main.nf -profile test -stub-run` - the whole pipeline wiring.
 - `nextflow run main.nf -profile test -stub-run -c tests/run_config_check.config` - the same, with out_dir / run_id /
   thresholds_ini and the publish switches set like a real run.config; results must land in
-  `tests/output_runconfig/TESTRUN/`, no "null value" warning may appear, and
-  `find tests/output_runconfig/TESTRUN/intermediate -type f | wc -l` must be 0 (the run.config switches win).
+  `tests/output_runconfig/` (no run_id folder), no "null value" warning may appear, and
+  `find tests/output_runconfig/intermediate -type f | wc -l` must be 0 (the run.config switches win).
 - `--gnomad_annotation false` on the command line: 96 tasks instead of 97 (95 since the CNV calling steps, 97 since SHAPEIT5_VCF, 2026-12-04) (no BCFTOOLS_ANNOTATE_GNOMAD; 2026-11-27, with ANNOTATE_EXCLUDE_LISTS). `--gatk_pon_annotation false`: ANNOTATE_EXCLUDE_LISTS stages the two indel lists only.

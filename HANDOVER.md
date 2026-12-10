@@ -38,10 +38,10 @@ nextflow run /path/to/PTATO_2.0.0/main.nf -c run.config -profile hpc     # or -p
   `params.thresholds_ini`; the copy used is written to `<out_dir>/log/`.
 - **Resources:** under `resource_dir` (set by the profile), paths in `configs/resources.config`. Every file is checked
   at start-up.
-- **Images:** one per tool, in `configs/containers.config`. On GCP the lab images (`ptato_r:1.3.3`, `smurf:4.0.1`,
+- **Images:** one per tool, in `configs/containers.config`. On GCP the lab images (`ptato_r:1.3.3`, `smurf:4.2.0`,
   `dioscuri:1.0.0` (since 2026-12-02; was `walker`), `gatk4-lite`) must be in the Artifact Registry
   (`artifact_registry_path`), **without ENTRYPOINT**.
-- **Outputs:** `<out_dir>/<run_id>/`:
+- **Outputs:** `<out_dir>/` (the output folder itself, as in ASAP; since 2026-12-09 there is no `<run_id>` folder):
   - `qc/pre`;
   - `ptato/`: summary table, donor VCF, intersect;
   - `ptato/snvs/<cell>/`, `ptato/indels/<cell>/`;
@@ -104,7 +104,7 @@ nextflow run /path/to/PTATO_2.0.0/main.nf -c run.config -profile hpc     # or -p
   downstream from its per-sample gVCFs. Six questions for the ASAP owner are open; see
   `docs/TRANSFER2ASAP_callable_burden_sensitivity.md`.
 - **ASAP's re-genotyping script:** it reads PTATO's filtered VCFs, so it needs a path pattern for the 2.0.0 folder
-  layout (`<out_dir>/<run_id>/ptato/snvs/<cell>/*.snvs.ptato.filtered.vcf.gz`). To agree in ASAP's `INTERFACE.md`.
+  layout (`<out_dir>/ptato/snvs/<cell>/*.snvs.ptato.filtered.vcf.gz`). To agree in ASAP's `INTERFACE.md`.
 
 ## 5. Open: to do (in order of priority)
 
@@ -165,6 +165,6 @@ Small cleanups:
 - **Comparing runs.**
   - Always publish into a **fresh `out_dir`**: files left over from an earlier run in the same folder made one
     comparison meaningless.
-  - Give the comparison tools the published `<out_dir>/<run_id>` folder, not a launch directory that contains
+  - Give the comparison tools the published `<out_dir>` folder, not a launch directory that contains
     `work/`.
   - Reruns differ by ~2-3% until item 1 of section 5 is fixed.

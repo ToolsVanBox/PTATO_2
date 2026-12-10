@@ -5,6 +5,7 @@ nextflow.enable.dsl=2
 include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
 include { GERMLINE_BIALLELIC_SNVS } from '../modules/local/ShortVariants/biallelic_snvs/main'
 include { PTATO_SUMMARY } from '../modules/local/ShortVariants/summary/main'
+include { PTATO_CLONAL_RESCUE } from '../modules/local/ShortVariants/clonal_rescue/main'
 include { PTATO_DONOR_VCF } from '../modules/local/ShortVariants/summary/donor_vcf'
 include { PTATO_POSTQC } from '../modules/local/ShortVariants/PTATO/postqc/main'
 include { TABIX_BGZIPTABIX as SnpSift_bgziptabix; TABIX_BGZIPTABIX as smurf_bgziptabix; TABIX_BGZIPTABIX as dioscuri_bgziptabix; TABIX_BGZIPTABIX as excludeIndels_bgziptabix; TABIX_BGZIPTABIX as test_snv_rf_bgziptabix; TABIX_BGZIPTABIX as ptatoFilter_bgziptabix; TABIX_BGZIPTABIX as snvComplete_bgziptabix; TABIX_BGZIPTABIX as indelComplete_bgziptabix; TABIX_BGZIPTABIX as intersectPTATO_bgziptabix; TABIX_BGZIPTABIX as ptatoIndelFilter_bgziptabix; TABIX_BGZIPTABIX as donorVcf_bgziptabix } from '../modules/nf-core/tabix/bgziptabix/main'
@@ -12,13 +13,14 @@ include { TABIX_TABIX as shapeit_tabix } from '../modules/nf-core/tabix/tabix/ma
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 include { BCFTOOLS_ANNOTATE_GNOMAD } from '../modules/local/gnomad/annotate/main'
 include { ANNOTATE_EXCLUDE_LISTS } from '../modules/local/exclude_lists/annotate/main'
+include { ANNOTATE_BATCH_VCF } from '../modules/local/annotate_batch/main'
 include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main' 
 include { shapeit5; SHAPEIT5_VCF } from '../modules/local/ShortVariants/ShapeIt_5_1_1/main' 
 include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
 include { mergeABtable } from '../modules/local/ShortVariants/ABtables/MergeABtables/main' 
-include { dioscuri } from '../modules/local/ShortVariants/Dioscuri/1.1.0/main'
+include { dioscuri } from '../modules/local/ShortVariants/Dioscuri/1.1.1/main'
 include { PTATO_CNV_CELL; PTATO_CNV_BATCH } from '../modules/local/CNV/ptato_cnv/main'
-include { DIOSCURI_BATCH_REPORT } from '../modules/local/ShortVariants/Dioscuri/1.1.0/batch_report'
+include { DIOSCURI_BATCH_REPORT } from '../modules/local/ShortVariants/Dioscuri/1.1.1/batch_report'
 include { getContext } from '../modules/local/ShortVariants/getContext/main' 
 include { sort } from '../modules/local/ShortVariants/bedtools/sort/main' 
 include { closest } from '../modules/local/ShortVariants/bedtools/closest/main' 
@@ -54,11 +56,18 @@ workflow ShortVariants {
         // branches use it. Germline: known population SNPs (het in the normal + GNOMAD_COMMON) replace dbSNP rsIDs, which
         // ASAP does not write. Somatic: SMuRF keeps the marker on the candidates (no longer removed, 2026-11-20); PTATO
         // leaves them out of the calibration and the PASS calls and counts them ([PTATO] known_variant_info).
+        def single_pass = params.annotate_single_pass.toString().toBoolean()   // gnomAD + exclude lists in ONE step (ANNOTATE_BATCH_VCF)
+        def gnomad = null
+        def gnomad_tbi = null
         if ( params.gnomad_annotation.toString().toBoolean() ) {
-            def gnomad = file( params.gnomad_common, checkIfExists: true )
-            def gnomad_tbi = file( "${params.gnomad_common}.tbi", checkIfExists: true )
-            BCFTOOLS_ANNOTATE_GNOMAD( input_vcfs, channel.value( [ gnomad, gnomad_tbi ] ) )
-            ch_annotated_vcfs = BCFTOOLS_ANNOTATE_GNOMAD.out.vcf.join( BCFTOOLS_ANNOTATE_GNOMAD.out.tbi )
+            gnomad = file( params.gnomad_common, checkIfExists: true )
+            gnomad_tbi = file( "${params.gnomad_common}.tbi", checkIfExists: true )
+            if ( !single_pass ) {
+                BCFTOOLS_ANNOTATE_GNOMAD( input_vcfs, channel.value( [ gnomad, gnomad_tbi ] ) )
+                ch_annotated_vcfs = BCFTOOLS_ANNOTATE_GNOMAD.out.vcf.join( BCFTOOLS_ANNOTATE_GNOMAD.out.tbi )
+            } else {
+                ch_annotated_vcfs = input_vcfs
+            }
         } else {
             log.warn "gnomad_annotation = false: germline hets are selected by the all-samples rule only (no known SNPs), and known population variants are not marked"
             ch_annotated_vcfs = input_vcfs
@@ -67,8 +76,13 @@ workflow ShortVariants {
         // Exclude-list flags (2026-11-27), next on the batch VCF: the VCF's alleles left-aligned and split, then matched
         // against the indel exclude lists (position) and GATK's panel of normals (SNV allele / indel position); record-level
         // INFO flags that SMuRF passes on. Indel lists: PTAprob 1 in excludeIndels; panel: not PASS ([PTATO] fail_info_flags).
-        def list_params = [ [ 'MIDDELKAMP_RECURRENT_INDEL', 'indel_positions', params.indels.excludeindellist ],
-                            [ 'CRITICAL_MASS_RECURRENT_INDEL', 'indel_positions', params.indels.criticalmass_indellist ] ]
+        def list_params = []
+        if ( params.indel_exclude_lists.toString().toBoolean() ) {
+            list_params << [ 'MIDDELKAMP_RECURRENT_INDEL', 'indel_positions', params.indels.excludeindellist ]
+            list_params << [ 'CRITICAL_MASS_RECURRENT_INDEL', 'indel_positions', params.indels.criticalmass_indellist ]
+        } else {
+            log.warn "indel_exclude_lists = false: the Middelkamp and CriticalMass lists are not used (no indel is excluded by them)"
+        }
         if ( params.gatk_pon_annotation.toString().toBoolean() ) {
             list_params << [ 'GATK_1000G_PON', 'pon', params.gatk_pon ]
         } else {
@@ -83,6 +97,15 @@ workflow ShortVariants {
             if ( names.unique( false ).size() != names.size() ) {
                 error "Exclude lists must have different file names: ${names}"
             }
+        }
+        if ( single_pass && ( gnomad || exclude_lists ) ) {
+            // gnomAD marker and exclude-list flags in one pass over the genotypes (bin/annotate_batch_vcf.sh)
+            ANNOTATE_BATCH_VCF( ch_annotated_vcfs, fasta, fai,
+                                gnomad ? gnomad : [], gnomad_tbi ? gnomad_tbi : [],
+                                exclude_lists.collectMany { l -> [ l[2], l[3] ] },
+                                exclude_lists.collect { l -> "${l[0]}:${l[1]}:${l[2].name}".toString() } )
+            ch_annotated_vcfs = ANNOTATE_BATCH_VCF.out.vcf.join( ANNOTATE_BATCH_VCF.out.tbi )
+        } else if ( exclude_lists ) {
             ANNOTATE_EXCLUDE_LISTS( ch_annotated_vcfs, fasta, fai,
                                     exclude_lists.collectMany { l -> [ l[2], l[3] ] },
                                     exclude_lists.collect { l -> "${l[0]}:${l[1]}:${l[2].name}".toString() } )
@@ -231,7 +254,7 @@ workflow ShortVariants {
         mergeABtable(createABtable.out.groupTuple( by: [0,1] ))
         
         
-        // Dioscuri 1.1.0 (replaces Walker 3.0.0, 2026-12-02) - per cell with only that cell's BAM. With
+        // Dioscuri 1.1.1 (replaces Walker 3.0.0, 2026-12-02) - per cell with only that cell's BAM. With
         // params.dioscuri_phased_qc (default) every cell also gets SHAPEIT's per-chromosome phased VCFs of its donor:
         // they join read-backed haplotype blocks and feed the phase QC page; Dioscuri then starts after all SHAPEIT
         // jobs of the donor.
@@ -387,7 +410,20 @@ workflow ShortVariants {
         // filtered VCF compressed + indexed, as in PTATO v1 (filter_ptato_vcfs.nf)
         ptatoFilter_bgziptabix( toNfcore( ptatoFilter.out.ptatofilter_out ) )
         // every candidate with the PTATO / Dioscuri annotation: published as <cell>.snvs.ptato.vcf.gz
-        snvComplete_bgziptabix( toNfcore( ptatoFilter.out.annotated ) )
+        // Clonal rescue (params.clonal_rescue; thresholds.ini [PTATO] clonal_rescue_*): the published complete VCFs also mark SNVs that are PASS in
+        // other cells of the batch. The QC report reads them too (it counts the rescued records).
+        ch_snv_complete = ptatoFilter.out.annotated
+        if ( params.clonal_rescue.toString().toBoolean() ) {
+            PTATO_CLONAL_RESCUE( ptatoFilter.out.annotated
+                .map{ donor_id, _sample_id, vcf -> [ donor_id, vcf ] }
+                .groupTuple( by: 0 )
+                .map{ donor_id, vcfs -> [ donor_id, vcfs.toSorted { f -> f.name } ] }
+                .join( smurf.out.smurf_vcf, by: 0 ) )
+            ch_snv_complete = PTATO_CLONAL_RESCUE.out.annotated
+                .flatMap{ donor_id, vcfs -> [ vcfs ].flatten().collect{ f ->
+                    [ donor_id, f.name.replace('.snvs.ptato.annotated.vcf', ''), f ] } }
+        }
+        snvComplete_bgziptabix( toNfcore( ch_snv_complete ) )
         ptato_filtered_vcfs_tables = fromNfcore( ptatoFilter_bgziptabix.out.gz_tbi )
             .join( ptatoCutoff.out.ptatofilter_out.map{ donor_id, sample_id, ptato_table, _ptaprob_cutoff -> [ donor_id, sample_id, ptato_table ] }, by: [0,1] )
 
@@ -437,7 +473,7 @@ workflow ShortVariants {
         // PostQC report per batch (qc/post/): per cell the filtering, burden, spectra, germline recovery and QC
         if ( params.run.PostQC.toString().toBoolean() ) {
             def one = { donor_id, _sample_id, file -> [ donor_id, file ] }
-            ch_postqc_files = fromNfcore( snvComplete_bgziptabix.out.gz_tbi ).map{ d, s, vcf, _tbi -> [ d, s, vcf ] }.map( one )
+            ch_postqc_files = ch_snv_complete.map( one )
                 .mix( fromNfcore( indelComplete_bgziptabix.out.gz_tbi ).map{ d, s, vcf, _tbi -> [ d, s, vcf ] }.map( one ),
                       ptatoCutoff.out.ptatofilter_out.flatMap{ d, _s, table, cutoff -> [ [ d, table ], [ d, cutoff ] ] },
                       ptatoCutoff.out.cosine.map( one ),

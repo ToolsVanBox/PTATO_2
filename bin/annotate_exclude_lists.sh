@@ -2,6 +2,7 @@
 # Exclude-list flags on the batch VCF (before SMuRF), decided 2026-11-27:
 #
 #   annotate_exclude_lists.sh <in.vcf.gz> <reference.fasta> <out.vcf.gz> FLAG:KIND:FILE [FLAG:KIND:FILE ...]
+#   (env THREADS = bcftools threads of the output; env KEYS_ONLY=1 = write flag_keys.tsv, header_flags.txt, flag_cols.txt and stop)
 #
 # Every record of <in.vcf.gz> is split into one row per ALT allele and left-aligned against the reference
 # (bcftools norm -f -m -any), and each row is matched in that form:
@@ -29,6 +30,8 @@ fasta=$2
 out=$3
 shift 3
 
+stamp() { echo "[$(date '+%H:%M:%S')]   exclude-list keys: $*" >&2; }
+stamp "sites"
 # 1. sites, the record number in ID, one allele per row, left-aligned
 bcftools query -f '%CHROM\t%POS\t%REF\t%ALT\n' "$in" > orig_keys.tsv
 bcftools view -G "$in" \
@@ -36,6 +39,7 @@ bcftools view -G "$in" \
     | bcftools norm -f "$fasta" -m -any -c w -Ob -o norm_sites.bcf 2> norm_sites.log
 bcftools view -v indels -Ou norm_sites.bcf | bcftools query -f '%ID\t%CHROM\t%POS\n' > cand_indels.tsv
 bcftools view -v snps -Ou norm_sites.bcf | bcftools query -f '%ID\t%CHROM\t%POS\t%REF\t%ALT\n' > cand_snvs.tsv
+stamp "normalised"
 echo "candidates: $(wc -l < orig_keys.tsv | tr -d ' ') records; $(wc -l < cand_snvs.tsv | tr -d ' ') SNV and" \
      "$(wc -l < cand_indels.tsv | tr -d ' ') indel alleles after splitting; bcftools norm:" \
      "$(grep -h '^Lines' norm_sites.log | cut -f2 || true) (total/split/joined/realigned/...)"
@@ -142,6 +146,7 @@ for spec in "$@"; do
     echo "$flag ($kind, $name): $(wc -l < "ids.$flag.txt" | tr -d ' ') records flagged (contig translation: $mode)"
 done
 
+stamp "lists matched"
 # 2. one row per flagged record: CHROM POS REF ALT and 1/0 per flag (records with the same key: either sets it)
 : > hits.tsv
 i=0
@@ -164,15 +169,21 @@ awk -v nf="${#flags[@]}" 'BEGIN { FS = OFS = "\t" }
 # 3. annotate (exact key CHROM, POS, REF, full ALT string, as the gnomAD step)
 cols="CHROM,POS,REF,ALT"
 for f in "${flags[@]}"; do cols="$cols,INFO/$f"; done
+if [ -n "${KEYS_ONLY:-}" ]; then
+    # used by annotate_batch_vcf.sh, which applies flag_keys.tsv together with the gnomAD keys in one pass: stop here
+    echo "$cols" > flag_cols.txt
+    for f in "${flags[@]}"; do echo "$f: $(wc -l < "ids.$f.txt" | tr -d ' ') records flagged"; done
+    exit 0
+fi
 if [ -s flag_keys.tsv ]; then
     bgzip -c flag_keys.tsv > flag_keys.tsv.gz
     tabix -f -s1 -b2 -e2 flag_keys.tsv.gz
-    bcftools annotate -a flag_keys.tsv.gz -h "$header" -c "$cols" -Oz -o "$out" "$in"
+    bcftools annotate -a flag_keys.tsv.gz -h "$header" -c "$cols" --threads "${THREADS:-1}" -Oz -o "$out" "$in"
 else
     echo "no record matches any exclude list"
-    bcftools annotate -h "$header" -Oz -o "$out" "$in"
+    bcftools annotate -h "$header" --threads "${THREADS:-1}" -Oz -o "$out" "$in"
 fi
-bcftools index -t -f "$out"
+bcftools index -t -f --threads "${THREADS:-1}" "$out"
 
 n_in=$(wc -l < orig_keys.tsv | tr -d ' ')
 n_out=$(bcftools view -H "$out" | wc -l | tr -d ' ')

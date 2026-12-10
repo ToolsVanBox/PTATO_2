@@ -64,6 +64,22 @@ def related_check():
     assert u['related_group'] == '' and u['artefact_share_private'] == 'nan' and float(u['artefact_share_all']) > 0.9, u
 
 
+def rescue_check():
+    """Clonal rescue: flagged records are counted, records added for non-candidates stay out of the candidate counts."""
+    os.mkdir('cr')
+    with open('cr/C.snvs.ptato.annotated.vcf', 'w') as f:
+        f.write('##fileformat=VCFv4.2\n##PTATO_ClonalRescue="x"\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tC\n')
+        for r in (candidate(1, 'PASS', 0.2), candidate(2, 'PTAprob_above_cutoff', 0.9, extra=';PTATO_CLONAL_RESCUE'),
+                  candidate(3, 'Not_a_candidate_LowGQ', '.', extra=';PTATO_CLONAL_RESCUE') if False else
+                  ['chr1', 3, '.', 'C', 'T', 50, 'PASS', 'PTATO_STATUS=Not_a_candidate_LowGQ;PTATO_CLONAL_RESCUE', 'GT:AD:DP', '0/1:6,2:8']):
+            f.write('\t'.join(map(str, r)) + '\n')
+    subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'bin', 'ptato_postqc.py'), '--dir', 'cr', '--run', 'C', '--out', 'C.post'],
+                   check=True)
+    with open('C.post.txt') as f:
+        row = next(csv.DictReader(f, delimiter='\t'))
+    assert (row['clonal_rescue'], row['snv_candidates'], row['snv_pass']) == ('2', '2', '1'), row
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
@@ -100,14 +116,16 @@ def main():
         with open('T.post.txt') as f:
             rows = {r['cell']: r for r in csv.DictReader(f, delimiter='\t')}
         a, b = rows['CELL_1'], rows['CELL_10']
-        assert (a['snv_pass'], a['rescued'], a['removed'], a['known_variant_would_pass']) == ('2', '1', '1', '1'), a
+        assert (a['snv_pass'], a['dioscuri_rescued'], a['dioscuri_removed'], a['known_variant_would_pass']) == ('2', '1', '1', '1'), a
         assert (a['cutoff'], b['cutoff']) == ('0.5', '0.4'), 'files of the two cells mixed up'
         assert a['germline_het_sites'] == '3' and float(a['germline_het_recovered_percent']) == 100, a
         assert b['germline_het_sites'] == '4' and float(b['germline_het_recovered_percent']) == 50, b
         assert float(b['germline_het_covered_percent']) == 75 and a['gnomad_het_sites'] == '1', (a, b)
+        assert a['clonal_rescue'] == 'nan' and a['germline_indel_het_sites'] == '1', a
         assert os.path.getsize('T.post.pdf') > 10000
         assert a['related_group'] == '' and b['related_group'] == '', 'two shared calls are below the minimum'
         related_check()
+        rescue_check()
         print('ptato_postqc.py: all checks passed')
 
 

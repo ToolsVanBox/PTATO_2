@@ -21,6 +21,7 @@ PTA_HOMOPOLYMER_INSERTION and GATK_1000G_PON.
 """
 import argparse
 import gzip
+import os
 import re
 
 
@@ -168,7 +169,8 @@ def main():
     fields = ['GT', 'PTA', 'PTP', 'DS', 'DSP', 'DSC', 'DSR']
     with open(a.out, 'w') as out:
         out.write('##fileformat=VCFv4.2\n')
-        out.write('##source=PTATO 2.0.0 ptato_donor_vcf.py\n')
+        out.write('##source=PTATO ptato_donor_vcf.py\n')
+        out.write('##PTATO_version=%s\n' % os.environ.get('PTATO_VERSION', 'unknown'))
         for c in contig_order:
             out.write('##contig=<ID=%s>\n' % c)
         out.write('##INFO=<ID=TYPE,Number=1,Type=String,Description="SNV or INDEL">\n')

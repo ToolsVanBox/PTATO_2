@@ -19,7 +19,7 @@ process CountBamLinesApplication {
 
   script:
     """
-    java -Xmx${task.memory.toGiga()-4}g \
+    java -Xmx${task.memory.toGiga()-4}g -XX:-UsePerfData \
     -Dsamjdk.reference_fasta=${genome_fasta} \
     -Dsamjdk.use_async_io_read_samtools=true \
     -Dsamjdk.use_async_io_write_samtools=true \
