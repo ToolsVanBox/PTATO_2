@@ -1,6 +1,7 @@
 // ResolveOME artefact pre-filter (params.run.ResolveomeFilter): removes artefact SNVs from the input VCF before
 // PTATO. Port of BCN_Nadeu_CustomPTAFiltering (Nadeu lab). Thresholds: [ResolveOME] in thresholds.ini.
 
+include { sortedGroup } from './grouping'
 include { RESOLVEOME_POSITIONS; RESOLVEOME_PILEUP; RESOLVEOME_CONVERT; RESOLVEOME_FILTER; RESOLVEOME_APPLY } from '../modules/local/Resolveome/main'
 
 workflow ResolveomeFilter {
@@ -25,6 +26,7 @@ workflow ResolveomeFilter {
         ch_tables = RESOLVEOME_CONVERT.out.tables
             .map { meta, bpstart, vaf -> [ meta.run_id, meta.id, bpstart, vaf ] }
             .groupTuple( by: 0 )
+            .map { row -> sortedGroup(row, 1, 0) }
         RESOLVEOME_FILTER( ch_tables, rna_editing, thr )
 
         ch_apply_input = input_vcfs

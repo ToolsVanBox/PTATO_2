@@ -7,6 +7,7 @@ include { GERMLINE_BIALLELIC_SNVS } from '../modules/local/ShortVariants/biallel
 include { PTATO_SUMMARY } from '../modules/local/ShortVariants/summary/main'
 include { PTATO_CLONAL_RESCUE } from '../modules/local/ShortVariants/clonal_rescue/main'
 include { PTATO_DONOR_VCF } from '../modules/local/ShortVariants/summary/donor_vcf'
+include { sortedGroup } from './grouping'
 include { PTATO_POSTQC } from '../modules/local/ShortVariants/PTATO/postqc/main'
 include { TABIX_BGZIPTABIX as SnpSift_bgziptabix; TABIX_BGZIPTABIX as smurf_bgziptabix; TABIX_BGZIPTABIX as dioscuri_bgziptabix; TABIX_BGZIPTABIX as excludeIndels_bgziptabix; TABIX_BGZIPTABIX as test_snv_rf_bgziptabix; TABIX_BGZIPTABIX as ptatoFilter_bgziptabix; TABIX_BGZIPTABIX as snvComplete_bgziptabix; TABIX_BGZIPTABIX as indelComplete_bgziptabix; TABIX_BGZIPTABIX as intersectPTATO_bgziptabix; TABIX_BGZIPTABIX as ptatoIndelFilter_bgziptabix; TABIX_BGZIPTABIX as donorVcf_bgziptabix } from '../modules/nf-core/tabix/bgziptabix/main'
 include { TABIX_TABIX as shapeit_tabix } from '../modules/nf-core/tabix/tabix/main'
@@ -146,6 +147,7 @@ workflow ShortVariants {
                 tuple(meta.run_id, meta.id, bam, bai, meta )
             }
             .groupTuple(by: 0)
+            .map { row -> sortedGroup(row, 1, 0) }          // by sample id: a stable SMuRF command line for -resume
         ch_smurf_input = ch_smurf_vcfs
             .map { meta, vcf, tbi->
                 tuple(meta.run_id, meta.id, vcf, tbi)
@@ -251,7 +253,7 @@ workflow ShortVariants {
             [ donor_id, somatic_sample_id, chrom, phased_vcf_gz, phased_tbi, germline_vcf_gz, germline_tbi, somatic_vcf_gz, somatic_tbi ]
             }
         createABtable(AB_input, ch_normal_id)
-        mergeABtable(createABtable.out.groupTuple( by: [0,1] ))
+        mergeABtable(createABtable.out.groupTuple( by: [0,1] ).map { row -> sortedGroup(row, 2, 0) })
         
         
         // Dioscuri 1.1.2 (replaces Walker 3.0.0, 2026-12-02) - per cell with only that cell's BAM. With
@@ -359,7 +361,8 @@ workflow ShortVariants {
 
 
         // groupby 
-        merged_features = groupby2.out.groupTuple( by: [0,1] ).join( groupby1.out.groupTuple( by: [0,1] ), by: [0,1] )
+        merged_features = groupby2.out.groupTuple( by: [0,1] ).map { row -> sortedGroup(row, 2, 0) }
+            .join( groupby1.out.groupTuple( by: [0,1] ).map { row -> sortedGroup(row, 2, 0) }, by: [0,1] )
         input_files = sort.out.join(merged_features, by: [0,1] )
         intersectAll( input_files )
         groupbyAll( intersectAll.out )
@@ -448,6 +451,7 @@ workflow ShortVariants {
                 .map{ donor_id, sample_id, snv_vcf, snv_tbi, indel_vcf, indel_tbi ->
                     [ donor_id, sample_id, snv_vcf, snv_tbi, sample_id, indel_vcf, indel_tbi ] }
                 .groupTuple( by: [0] )
+                .map { row -> sortedGroup(row, 1, 0) }
             , by: [0] )
         intersectPTATO( input_intersect_vcfs )
         intersectPTATO_bgziptabix( toNfcore( intersectPTATO.out ) )
@@ -459,6 +463,7 @@ workflow ShortVariants {
             .join( ptatoCutoff.out.ptatofilter_out.map{ donor_id, sample_id, _table, cutoff -> [ donor_id, sample_id, cutoff ] }, by: [0,1] )
             .join( fromNfcore( ptatoIndelFilter_bgziptabix.out.gz_tbi ).map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] }, by: [0,1] )
             .groupTuple( by: 0 )
+            .map { row -> sortedGroup(row, 1, 0) }
         PTATO_SUMMARY( ch_summary_input )
 
         // annotated donor VCF per batch (phase B3): PTAprob used, PASS/FAIL, Dioscuri DS / DSP / DSC / DSR per cell
@@ -470,6 +475,7 @@ workflow ShortVariants {
             .join( vcf_only.call( ch_dioscuri_vcf ), by: [0,1] )
             .join( ptatoCutoff.out.ptatofilter_out.map{ donor_id, sample_id, _table, cutoff -> [ donor_id, sample_id, cutoff ] }, by: [0,1] )
             .groupTuple( by: 0 )
+            .map { row -> sortedGroup(row, 1, 0) }
         PTATO_DONOR_VCF( ch_donor_vcf_input )
         donorVcf_bgziptabix( toNfcore( PTATO_DONOR_VCF.out.vcf.map{ run_id, vcf -> [ run_id, run_id, vcf ] } ) )
 
@@ -484,9 +490,9 @@ workflow ShortVariants {
                       ch_cnv_files )
                 .groupTuple( by: 0 )
                 .map { donor_id, files -> [ donor_id, files.toSorted { f -> f.name } ] }
-            // germline recovery reads the annotated input VCF, not the germline VCF of the phasing path (whose
-            // private sites are selected for being called in the cells)
-            PTATO_POSTQC( ch_postqc_files.combine( ch_germline_source.map{ meta, vcf, tbi -> [ meta.run_id ?: meta.id, vcf, tbi ] }, by: 0 ),
+            // germline recovery reads the annotated input VCF (all records: SNVs and indels), not the germline path's
+            // VCF (biallelic SNVs only with germline_biallelic_snvs, so the indel recovery was always 0 sites)
+            PTATO_POSTQC( ch_postqc_files.combine( ch_annotated_vcfs.map{ meta, vcf, tbi -> [ meta.run_id ?: meta.id, vcf, tbi ] }, by: 0 ),
                           ch_normal_id, thresholds, sig_file ?: [], ch_cnv_table )
         }
 

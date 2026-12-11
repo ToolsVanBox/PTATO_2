@@ -4,6 +4,7 @@ nextflow.enable.dsl=2
 // Include modules 
 include { PICARD_COLLECTALIGNMENTSUMMARYMETRICS as ALIGN_SUMMARY_METRICS } from '../modules/nf-core/picard/collectalignmentsummarymetrics/main'
 include { PICARD_COLLECTWGSMETRICS as COLLECT_WGSMETRICS } from '../modules/nf-core/picard/collectwgsmetrics/main'
+include { sortedGroup } from './grouping'
 include { QCreport } from '../modules/local/QC/preqcreport/main'
 
 
@@ -31,6 +32,7 @@ workflow PreQC {
         ch_paired_metrics = alignment_summary_metrics_files.join(wgs_metrics_files, by: [0, 1])
         ch_grouped_for_qc = ch_paired_metrics
             .groupTuple(by: 0)
+            .map { row -> sortedGroup(row, 1, 0) }
             .map { donor_id, sample_ids, insert_files, wgs_files ->
                 return [ donor_id, sample_ids, insert_files, wgs_files ]
             }

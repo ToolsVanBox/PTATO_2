@@ -30,7 +30,13 @@ process SnpSift {
     N=\$(echo \${HEADER} | grep -o " " | wc -l)
 
     for NORMAL in ${normals}; do
-        NORMAL_GEN_ID=\$(echo \${HEADER/\${NORMAL}//} | cut -d/ -f1 | wc -w | tr -d ' ')
+        # 0-based sample column of the normal, by exact match on the tab-separated sample names (a substring match
+        # picked a cell whose name contains the normal's, e.g. D1C1 before D1)
+        NORMAL_GEN_ID=\$(printf '%s\\n' "\${HEADER}" | awk -F'\\t' -v n="\${NORMAL}" '{ k = 0; for (i = 1; i <= NF; i++) if (\$i == n) { k++; c = i - 1 } } END { if (k == 1) print c; else print "ERR" k }')
+        if [ "\${NORMAL_GEN_ID#ERR}" != "\${NORMAL_GEN_ID}" ]; then
+            echo "ERROR: normal sample \${NORMAL} found \${NORMAL_GEN_ID#ERR} times among the VCF samples (need exactly 1)" >&2
+            exit 1
+        fi
         isHET="isHet(GEN[\${NORMAL_GEN_ID}])"
         VAF="(GEN[\${NORMAL_GEN_ID}].AD[1]/(GEN[\${NORMAL_GEN_ID}].AD[0]+0.001+GEN[\${NORMAL_GEN_ID}].AD[1]))>0.3"
         isHET_ARRAY+=("\${isHET}")

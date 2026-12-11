@@ -9,6 +9,39 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### Fixes from the ultrareview of the pipeline (2026-12-11)
+All ten findings of the review of the Nextflow code, configs and Python scripts (`rv4-ptato-pipeline`).
+- **SnpSift: the normal's column by exact name** (`modules/local/ShortVariants/SnpSift`). The column was found by
+  substring: with a cell whose name contains the normal's (normal `D1`, cell `D1C1` before it) the cell was taken as
+  the normal, and the germline het set (SHAPEIT, AB tables, Dioscuri gHets, CNV BAF) came from it. Now an exact match
+  on the `#CHROM` fields; a normal missing from the VCF, or present twice, stops the task.
+- **PostQC germline indel recovery** was always 0 sites / NaN: PostQC read the germline path's VCF, which holds only
+  biallelic SNVs (`germline_biallelic_snvs`). It now reads the annotated batch VCF. SNV recovery unchanged (same
+  biallelic SNV records).
+- **Multi-sample SMuRF VCF not published** when `run_id` was set in run.config (the publish pattern was filled in
+  before run.config was read): now chosen inside `saveAs`.
+- **`resource_dir` in run.config** had no effect (the resource paths are built before run.config is read). The run
+  now stops at start-up with how to set it (`--resource_dir` or a profile); the template says so.
+- **Samplesheet `file_type`**: only `bam` and `vcf` are accepted (schema); other types (cram, fastq, ...) were
+  accepted and their rows silently dropped. `checkSamplesheet` checks it too.
+- **One-cell batches**: intersectPTATO (and intersectAll) build their `-b` list from `[ x ].flatten()`, as the other
+  batch modules.
+- **PostQC file matching**: a cell's files are matched on the exact stem (`<sample>.`, `<cell>.`, `<run>.<cell>.`);
+  cell `B` got the files of cell `A_B` before.
+- **Cloud disk for Picard**: the disk selectors use the aliases the processes run under (`ALIGN_SUMMARY_METRICS`,
+  `COLLECT_WGSMETRICS`); the BAM-size disk never applied before.
+- **Bounded retries** (`base.config`): exit 139 (segfault) no longer counts as out of memory (memory was doubled up to
+  800 GB on every retry). Retries per task and kind of failure: memory / time / disk escalations `max_escalations` (4),
+  other signal exits `max_same_retries` (2), Google Batch infrastructure codes `max_infra_retries` (6); was up to 10
+  for every signal. Checked with a local test process: 139 and 134 now 3 attempts, 137 5 attempts (all were 11).
+- **Grouped inputs sorted** (`subworkflows/grouping.nf`, `sortedGroup`): SMuRF BAMs, AB tables, feature beds, the
+  intersect / summary / donor-VCF inputs, ResolveOME tables and the PreQC metrics are sorted by sample or file name, so
+  `-resume` finds the tasks again (their order followed task completion).
+- Results: unchanged for calls, except with colliding sample names (SnpSift); the merged AB table rows are now in file
+  name order. PostQC: germline indel recovery now reported. Checked: Python tests (`test_postqc.py` new suffix-name
+  case), stub runs (102 tasks; `-resume` all 102 cached), new `tests/run_id_check.config` (fails on the old config),
+  SnpSift script with a stand-in SnpSift (`D1C1` before `D1`: column 1, was 0).
+
 ### Dioscuri 1.1.2: fixes from the ultrareview (2026-12-11)
 - Image and module switched from 1.1.1 to 1.1.2 (module folder `Dioscuri/1.1.2`, label `dioscuri_1_1_2`). Details:
   Dioscuri `CHANGELOG.md`. Dioscuri now stops when a BAM or VCF has no index, or when the somatic VCF already holds

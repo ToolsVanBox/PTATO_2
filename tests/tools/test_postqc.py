@@ -80,6 +80,23 @@ def rescue_check():
     assert (row['clonal_rescue'], row['snv_candidates'], row['snv_pass']) == ('2', '2', '1'), row
 
 
+def suffix_check():
+    """A cell's files are matched on the exact stem: cell B does not get the files of cell A_B (one name ends in
+    "_<other name>"), in the work folder (<sample>.x, CNV bins <cell>.x) and in published folders (<run>.<cell>.x)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('pq', os.path.join(ROOT, 'bin', 'ptato_postqc.py'))
+    pq = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pq)
+    files = ['w/RUN_A_B.ptaprobcutoff.txt', 'w/RUN_B.ptaprobcutoff.txt', 'w/A_B.cnv.bins.tsv', 'w/B.cnv.bins.tsv',
+             'p/A_B/RUN.A_B.indels.ptato.vcf.gz', 'p/B/RUN.B.indels.ptato.vcf.gz', 'w/RUN_B.ptatocosine.tsv.bak']
+    assert pq.find(files, 'RUN_B', 'ptaprobcutoff.txt', 'RUN') == 'w/RUN_B.ptaprobcutoff.txt'
+    assert pq.find(files, 'RUN_A_B', 'ptaprobcutoff.txt', 'RUN') == 'w/RUN_A_B.ptaprobcutoff.txt'
+    assert pq.find(files, 'RUN_B', 'cnv.bins.tsv', 'RUN') == 'w/B.cnv.bins.tsv'
+    assert pq.find_re(files, 'RUN_B', r'indels\.ptato(\.annotated)?\.vcf(\.gz)?', 'RUN') == 'p/B/RUN.B.indels.ptato.vcf.gz'
+    assert pq.find(files, 'RUN_B', 'ptatocosine.tsv', 'RUN') is None
+    assert pq.find(files, 'B', 'cnv.bins.tsv') == 'w/B.cnv.bins.tsv'
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
@@ -126,6 +143,7 @@ def main():
         assert a['related_group'] == '' and b['related_group'] == '', 'two shared calls are below the minimum'
         related_check()
         rescue_check()
+        suffix_check()
         print('ptato_postqc.py: all checks passed')
 
 

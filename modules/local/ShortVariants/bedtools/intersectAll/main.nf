@@ -14,8 +14,8 @@ process intersectAll {
 
   script:
     def args = task.ext.args ?: ''
-    b1 = closest_feature_beds ? ' -b ' + closest_feature_beds.join(' -b ') : ''
-    b2 = intersect_feature_beds ? ' -b ' + intersect_feature_beds.join(' -b ') : ''
+    b1 = closest_feature_beds ? ' -b ' + [ closest_feature_beds ].flatten().join(' -b ') : ''
+    b2 = intersect_feature_beds ? ' -b ' + [ intersect_feature_beds ].flatten().join(' -b ') : ''
     """
     names=''
     regex=".+\\.([A-Z]+).groupby.bed"

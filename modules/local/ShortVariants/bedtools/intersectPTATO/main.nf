@@ -14,8 +14,8 @@ process intersectPTATO {
 
   script:
     def args = task.ext.args ?: ''
-    b1 = ptato_snvs_vcfs ? ' -b ' + ptato_snvs_vcfs.join(' -b ') : ''
-    b2 = ptato_indels_vcfs ? ' -b ' + ptato_indels_vcfs.join(' -b ') : ''
+    b1 = ptato_snvs_vcfs ? ' -b ' + [ ptato_snvs_vcfs ].flatten().join(' -b ') : ''    // [ ].flatten(): one cell gives a single path, not a list
+    b2 = ptato_indels_vcfs ? ' -b ' + [ ptato_indels_vcfs ].flatten().join(' -b ') : ''
     """
     bedtools \
     intersect \

@@ -93,16 +93,30 @@ def read_tsv(path, sep='\t'):
         return list(csv.DictReader((x for x in f if not x.startswith('#')), delimiter=sep))
 
 
-def belongs(name, cell):
-    return re.search(r'(^|[._])' + re.escape(cell) + r'([._])', name) is not None
+def stems(cell, run=None):
+    """File-name stems of a cell's files: the sample name (work folder: <sample>.<suffix>), the name without the
+    "<run>_" prefix (CNV bins), and the published "<run>.<cell>" / "<run>_<cell>"."""
+    short = cell[len(run) + 1:] if run and cell.startswith(run + '_') else cell
+    out = [cell, short] + (['%s.%s' % (run, short), '%s_%s' % (run, short)] if run else [])
+    return list(dict.fromkeys(out))
 
 
-def find(files, cell, suffix):
-    hits = [p for p in files if p.endswith(suffix) and belongs(os.path.basename(p), cell)]
-    return hits[0] if hits else None
+def find(files, cell, suffix, run=None):
+    """The cell's file ending in suffix: the base name must be exactly <stem>.<suffix> (suffix may be a regex
+    pattern via find_re). A looser match gave cell B the files of cell A_B."""
+    return find_re(files, cell, re.escape(suffix), run)
 
 
-def load_cells(folder):
+def find_re(files, cell, suffix_re, run=None):
+    names = {os.path.basename(p): p for p in files}
+    for stem in stems(cell, run):
+        hits = sorted(p for n, p in names.items() if n.startswith(stem + '.') and re.fullmatch(suffix_re, n[len(stem) + 1:]))
+        if hits:
+            return hits[0]
+    return None
+
+
+def load_cells(folder, run=None):
     files = sorted(glob.glob(os.path.join(folder, '**', '*'), recursive=True))
     cells = collections.OrderedDict()
     pattern = re.compile(r'\.snvs\.ptato(\.annotated)?\.vcf(\.gz)?$')
@@ -118,31 +132,30 @@ def load_cells(folder):
         rows = [r for r in rows if not r['status'].startswith('Not_a_candidate')]
         c = {'name': sample, 'snvs': rows, 'indels': [], 'table': [], 'cosine': None, 'cutoffs': [float('nan')] * 3,
              'dio': {}, 'bins': None, 'clonal_rescue': n_clonal, 'replicates': []}
-        indel = [p for p in files if re.search(r'\.indels\.ptato(\.annotated)?\.vcf(\.gz)?$', p)
-                 and belongs(os.path.basename(p), sample)]
+        indel = find_re(files, sample, r'indels\.ptato(\.annotated)?\.vcf(\.gz)?', run)
         if indel:
-            c['indels'] = read_annotated(indel[0])[1]
-        p = find(files, sample, 'ptatotable.txt')
+            c['indels'] = read_annotated(indel)[1]
+        p = find(files, sample, 'ptatotable.txt', run)
         if p and os.path.getsize(p):
             c['table'] = read_tsv(p, sep=' ')
-        p = find(files, sample, 'ptaprobcutoff.txt')
+        p = find(files, sample, 'ptaprobcutoff.txt', run)
         if p and os.path.getsize(p):
             with open(p) as f:
                 tok = f.read().split()
             c['cutoffs'] = ([num(x) for x in tok] + [float('nan')] * 3)[:3]      # used, linked reads, cosine
-        p = find(files, sample, 'ptatocosine.tsv')
+        p = find(files, sample, 'ptatocosine.tsv', run)
         if p and os.path.getsize(p):
             c['cosine'] = read_tsv(p)
             with open(p, encoding='utf-8') as f:
                 for line in f:
                     if line.startswith('# replicate_cutoffs'):
                         c['replicates'] = [v for v in (num(x) for x in line.split('\t', 1)[1].split(',')) if v == v]
-        p = find(files, sample, 'dioscuri.qc.tsv')
+        p = find(files, sample, 'dioscuri.qc.tsv', run)
         if p:
             for r in read_tsv(p):
                 if r.get('sample') == sample:
                     c['dio'][r['metric']] = r['value']
-        p = find(files, sample, 'cnv.bins.tsv')
+        p = find(files, sample, 'cnv.bins.tsv', run)
         if p:
             c['bins'] = {(r['chrom'], r['start']): (num(r.get('hap_baf')), r.get('class'))
                          for r in read_tsv(p) if r['chrom'] in AUTOSOMES or r['chrom'].replace('chr', '') in AUTOSOMES}
@@ -868,7 +881,7 @@ def main(argv=None):
     ap.add_argument('--signature-names', help='comma-separated; default: [Dioscuri] signature_check of --thresholds')
     a = ap.parse_args(argv)
     th = read_thresholds(a.thresholds)
-    cells = load_cells(a.dir)
+    cells = load_cells(a.dir, a.run)
     if not cells:
         sys.exit('ptato_postqc.py: no <cell>.snvs.ptato(.annotated).vcf in %s' % a.dir)
     germ = {}

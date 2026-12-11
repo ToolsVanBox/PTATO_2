@@ -15,6 +15,7 @@ workflow PTATO {
     def samplesheet = samplesheetToList(params.input, "${projectDir}/assets/schema_input.json")
     checkSamplesheet(samplesheet)
     checkThresholds()
+    checkResourceDir()
     ch_input = channel.fromList(samplesheet)
     // Split the input into branches, based upon the file_type
     ch_branched_inputs = ch_input.branch { row ->
@@ -105,6 +106,11 @@ def checkSamplesheet(rows) {
     def bams = rows.findAll { row -> row[0].file_type == 'bam' }
     def vcfs = rows.findAll { row -> row[0].file_type == 'vcf' }
     def problems = []
+    // only bam and vcf rows are used: any other row would be dropped without a word
+    def other = rows.findAll { row -> !(row[0].file_type in [ 'bam', 'vcf' ]) }
+    if ( other ) {
+        problems << "only file_type bam and vcf are supported; found: " + other.collect { row -> "${row[0].id} (${row[0].file_type})" }.join(', ')
+    }
     if ( vcfs.size() != 1 ) {
         problems << "expected exactly 1 VCF row (file_type vcf), found ${vcfs.size()}"
     }
@@ -142,6 +148,16 @@ def vcfSampleNames(vcf) {
         }
     }
     return names
+}
+
+// Start-up check: resources.config builds the resource paths from resource_dir when the pipeline's configs are read,
+// before -c run.config. A resource_dir set in run.config would change nothing (the run would use the profile's
+// resources), so stop and say how to set it.
+def checkResourceDir() {
+    if ( "${params.resource_dir}" != "${params.resource_dir_used}" ) {
+        error( "resource_dir was set to '${params.resource_dir}' after the resource paths were built from '${params.resource_dir_used}' " +
+               "(a run.config is read too late for it). Pass --resource_dir on the command line or set it in a profile." )
+    }
 }
 
 // Start-up check of thresholds.ini: readable, and the values PTATO uses now are present.
