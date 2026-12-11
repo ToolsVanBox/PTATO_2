@@ -9,6 +9,15 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### Dioscuri 1.1.2: fixes from the ultrareview (2026-12-11)
+- Image and module switched from 1.1.1 to 1.1.2 (module folder `Dioscuri/1.1.2`, label `dioscuri_1_1_2`). Details:
+  Dioscuri `CHANGELOG.md`. Dioscuri now stops when a BAM or VCF has no index, or when the somatic VCF already holds
+  Dioscuri FORMAT fields: PTATO stages the `.bai` / `.tbi` files and the SMuRF VCF has no such fields, so neither stop
+  applies. The batch report gets the NOISE / MODEL flag fixes; the QC tables two new columns
+  (`noise_model_requested`, `artefact_model_enabled`).
+- **Needs the `dioscuri:1.1.2` image** (also runs the CNV and PostQC steps).
+- Results: unchanged, except indel classes in cells without an artefact model (now from the DS thresholds, were NA).
+
 ### SMuRF 5.0.0 (2026-12-11)
 - `containers.smurf` = `smurf:5.0.0`: the code of 5.0.0-rc2 with the version set to v5.0.0 (VCF header
   `##SMuRFVersion=v5.0.0`). **Needs the `smurf:5.0.0` image** (HPC and Artifact Registry).

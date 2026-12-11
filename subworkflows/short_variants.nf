@@ -18,9 +18,9 @@ include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main'
 include { shapeit5; SHAPEIT5_VCF } from '../modules/local/ShortVariants/ShapeIt_5_1_1/main' 
 include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
 include { mergeABtable } from '../modules/local/ShortVariants/ABtables/MergeABtables/main' 
-include { dioscuri } from '../modules/local/ShortVariants/Dioscuri/1.1.1/main'
+include { dioscuri } from '../modules/local/ShortVariants/Dioscuri/1.1.2/main'
 include { PTATO_CNV_CELL; PTATO_CNV_BATCH } from '../modules/local/CNV/ptato_cnv/main'
-include { DIOSCURI_BATCH_REPORT } from '../modules/local/ShortVariants/Dioscuri/1.1.1/batch_report'
+include { DIOSCURI_BATCH_REPORT } from '../modules/local/ShortVariants/Dioscuri/1.1.2/batch_report'
 include { getContext } from '../modules/local/ShortVariants/getContext/main' 
 include { sort } from '../modules/local/ShortVariants/bedtools/sort/main' 
 include { closest } from '../modules/local/ShortVariants/bedtools/closest/main' 
@@ -254,7 +254,7 @@ workflow ShortVariants {
         mergeABtable(createABtable.out.groupTuple( by: [0,1] ))
         
         
-        // Dioscuri 1.1.1 (replaces Walker 3.0.0, 2026-12-02) - per cell with only that cell's BAM. With
+        // Dioscuri 1.1.2 (replaces Walker 3.0.0, 2026-12-02) - per cell with only that cell's BAM. With
         // params.dioscuri_phased_qc (default) every cell also gets SHAPEIT's per-chromosome phased VCFs of its donor:
         // they join read-backed haplotype blocks and feed the phase QC page; Dioscuri then starts after all SHAPEIT
         // jobs of the donor.
