@@ -29,7 +29,7 @@ process dioscuri {
     path(cnv_table, stageAs: 'cnv/*')
 
   output:
-    tuple( val(donor_id), val(sample_id), path("${sample_id}.dioscuri.vcf"), path("${sample_id}.dioscuri.bed"), path("${sample_id}.dioscuri.txt"), emit: dioscuri_out)
+    tuple( val(donor_id), val(sample_id), path("${sample_id}.dioscuri.vcf.gz"), path("${sample_id}.dioscuri.vcf.gz.tbi"), path("${sample_id}.dioscuri.bed"), path("${sample_id}.dioscuri.txt"), emit: dioscuri_out)
     tuple( val(donor_id), val(sample_id), path("${sample_id}.dioscuri.qc.pdf"), path("${sample_id}.dioscuri.qc.tsv"), emit: qc)
     tuple( val(donor_id), val(sample_id), path("${sample_id}.dioscuri.pairs.txt"), emit: pairs)
     tuple( val(donor_id), val(sample_id), path("${sample_id}.dioscuri.burden.txt"), emit: burden, optional: true)
@@ -59,10 +59,12 @@ process dioscuri {
     ${phased} \\
     -f vcf -f bed -f txt -f pdf \\
     ${args}
+
+    bgzip_tabix.py ${sample_id}.dioscuri.vcf     # bgzip + index here (was a separate task)
     """
   stub:
     """
-    touch ${sample_id}.dioscuri.vcf ${sample_id}.dioscuri.bed ${sample_id}.dioscuri.txt ${sample_id}.dioscuri.pairs.txt
+    touch ${sample_id}.dioscuri.vcf.gz ${sample_id}.dioscuri.vcf.gz.tbi ${sample_id}.dioscuri.bed ${sample_id}.dioscuri.txt ${sample_id}.dioscuri.pairs.txt
     touch ${sample_id}.dioscuri.qc.pdf ${sample_id}.dioscuri.qc.tsv ${sample_id}.dioscuri.burden.txt
     """
 }

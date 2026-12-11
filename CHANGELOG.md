@@ -9,6 +9,35 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### Fewer tasks and smaller memory requests for Google Batch (2026-12-11)
+The first cloud run (3 cells + normal, `-profile gcp`) took 1 h 28 min for 239 tasks: every task waited ~2 min for
+its VM (8.2 h in all against 7.4 h of task run time), and about 25 steps run one after the other. Tasks: 53 per cell
++ 80 per batch -> 13 per cell + 57 per batch (3 cells: 239 -> 96; 10 cells: ~610 -> ~190; stub test 102 -> 59). The
+chain of dependent steps loses ~4 links (~8 min); most of the gain is in VM starts, i.e. cost.
+- **bgzip + tabix in the step that writes the VCF** (new `bin/bgzip_tabix.py`, pysam, in the SMuRF and Dioscuri
+  images; `bin/bgzip_tabix.R`, Rsamtools, in the ptato_r image): smurf (per-cell VCFs), dioscuri, excludeIndels,
+  test_snv_rf, ptatoFilter, ptatoIndelFilter, PTATO_CLONAL_RESCUE, PTATO_DONOR_VCF; SHAPEIT5_VCF indexes with
+  `bcftools index --tbi`. Nine `*_bgziptabix` tasks per cell and the tabix task per chromosome are gone. SnpSift and
+  intersectPTATO keep theirs (no htslib in their images); SHAPEIT4 keeps its tabix step.
+- **Genomic features in one task per cell** (`contextFeatures`, replaces sort, closest, groupby1/2, intersect,
+  intersectAll, groupbyAll): same commands and arguments (now in the module script, no longer in modules.config).
+  The order of the feature names in the output is fixed (intersect features, then closest features, each by file
+  name), where it used to follow task completion.
+- **Allelic-balance tables in one task per cell** (`createABtable`, all chromosomes, 4 at a time, merged in the same
+  task; was 22 tasks per cell + mergeABtable). Same per-chromosome command and merge order. A chromosome killed for
+  memory fails the task with 137, so the memory retry still applies.
+- **Memory**: smurf 30 -> 23.5 GB (SMuRF 5.0.0 peak 12.2 GB, 12 cells); CountBamLinesApplication 4 CPU / 30 ->
+  15.5 GB (peak 10.1 GB; Java heap 11 GB); dioscuri 7 -> 3.5 GB (peak 1.3 GB); ANNOTATE_BATCH_VCF 2 CPU / 3.5 GB;
+  GERMLINE_BIALLELIC_SNVS, SnpSift, PTATO_CLONAL_RESCUE, PTATO_DONOR_VCF, PTATO_SUMMARY, DIOSCURI_BATCH_REPORT
+  2 CPU / 7 GB -> 1 CPU / 3.5 GB (peaks <= 0.4 GB). Peaks from the GCP run (3 cells) and the PQD6 HPC run (12 cells):
+  they hardly grow with the number of cells. An out-of-memory failure doubles the memory as before.
+- Published files: same names and folders. The compressed bytes can differ (another htslib), the content does not.
+- Results: unchanged. Checked: `bgzip_tabix.py` / `.R` give the same decompressed content and region queries as
+  bgzip + tabix (a PQD6 SMuRF VCF and a header-only VCF); `contextFeatures` on a PQD6 cell gives the published
+  sorted BED byte for byte and the same feature values for all 2,149 SNVs (`get_feature_table()` names the columns
+  from the row itself); createABtable with a stand-in ABscript.R merges in the old order and exits 137 when a
+  chromosome is killed; stub test 59 tasks, the same published files as before (also with `--clonal_rescue false`).
+
 ### Fixes from the ultrareview of the pipeline (2026-12-11)
 All ten findings of the review of the Nextflow code, configs and Python scripts (`rv4-ptato-pipeline`).
 - **SnpSift: the normal's column by exact name** (`modules/local/ShortVariants/SnpSift`). The column was found by

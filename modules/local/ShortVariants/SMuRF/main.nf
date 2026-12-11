@@ -16,7 +16,8 @@ process smurf {
   output:
     tuple val(donor_id), path("${germline_sample_id}.SMuRF.vcf.gz"), path("${germline_sample_id}.SMuRF.vcf.gz.tbi"), emit: smurf_vcf
     tuple val(donor_id), path("${germline_sample_id}.SMuRF.filtered.vcf"), emit: smurf_filtered_vcf
-    tuple val(donor_id), path("${germline_sample_id}_*.SMuRF.filtered.vcf"), emit: smurf_filtered_single_vcf
+    // per-cell VCFs bgzipped + indexed here (bin/bgzip_tabix.py; was a separate bgzip/tabix task per cell)
+    tuple val(donor_id), path("${germline_sample_id}_*.SMuRF.filtered.vcf.gz"), path("${germline_sample_id}_*.SMuRF.filtered.vcf.gz.tbi"), emit: smurf_filtered_single_vcf
 
   script:
     def bam_args = bam_files.collect { f -> "-b $f" }.join(" ")
@@ -35,10 +36,12 @@ process smurf {
       -c ${thresholds} \\
       --blacklist ${blacklist} \\
       --split_samples
+
+    bgzip_tabix.py ${germline_sample_id}_*.SMuRF.filtered.vcf
     """
   stub:
     def cells = (bam_sample_ids instanceof List ? bam_sample_ids : [bam_sample_ids]).findAll { s -> s != bulk_name }
-    def per_cell = cells.collect { s -> "touch ${germline_sample_id}_${s}.SMuRF.filtered.vcf" }.join("\n    ")
+    def per_cell = cells.collect { s -> "touch ${germline_sample_id}_${s}.SMuRF.filtered.vcf.gz ${germline_sample_id}_${s}.SMuRF.filtered.vcf.gz.tbi" }.join("\n    ")
     """
     touch ${germline_sample_id}.SMuRF.vcf.gz ${germline_sample_id}.SMuRF.vcf.gz.tbi ${germline_sample_id}.SMuRF.filtered.vcf
     ${per_cell}

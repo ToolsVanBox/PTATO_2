@@ -9,8 +9,10 @@ include { PTATO_CLONAL_RESCUE } from '../modules/local/ShortVariants/clonal_resc
 include { PTATO_DONOR_VCF } from '../modules/local/ShortVariants/summary/donor_vcf'
 include { sortedGroup } from './grouping'
 include { PTATO_POSTQC } from '../modules/local/ShortVariants/PTATO/postqc/main'
-include { TABIX_BGZIPTABIX as SnpSift_bgziptabix; TABIX_BGZIPTABIX as smurf_bgziptabix; TABIX_BGZIPTABIX as dioscuri_bgziptabix; TABIX_BGZIPTABIX as excludeIndels_bgziptabix; TABIX_BGZIPTABIX as test_snv_rf_bgziptabix; TABIX_BGZIPTABIX as ptatoFilter_bgziptabix; TABIX_BGZIPTABIX as snvComplete_bgziptabix; TABIX_BGZIPTABIX as indelComplete_bgziptabix; TABIX_BGZIPTABIX as intersectPTATO_bgziptabix; TABIX_BGZIPTABIX as ptatoIndelFilter_bgziptabix; TABIX_BGZIPTABIX as donorVcf_bgziptabix } from '../modules/nf-core/tabix/bgziptabix/main'
-include { TABIX_TABIX as shapeit_tabix } from '../modules/nf-core/tabix/tabix/main'
+// bgzip + tabix: most steps now compress and index their own VCFs (bin/bgzip_tabix.py / .R, 2026-12-11; on Google
+// Batch every task waits ~2 min for its VM). Separate tasks remain where the step's image has no htslib.
+include { TABIX_BGZIPTABIX as SnpSift_bgziptabix; TABIX_BGZIPTABIX as intersectPTATO_bgziptabix } from '../modules/nf-core/tabix/bgziptabix/main'
+include { TABIX_TABIX as shapeit_tabix } from '../modules/nf-core/tabix/tabix/main'     // SHAPEIT4 only
 include { smurf } from '../modules/local/ShortVariants/SMuRF/main'
 include { BCFTOOLS_ANNOTATE_GNOMAD } from '../modules/local/gnomad/annotate/main'
 include { ANNOTATE_EXCLUDE_LISTS } from '../modules/local/exclude_lists/annotate/main'
@@ -18,17 +20,11 @@ include { ANNOTATE_BATCH_VCF } from '../modules/local/annotate_batch/main'
 include { shapeit } from '../modules/local/ShortVariants/ShapeIt_4_2_2/main' 
 include { shapeit5; SHAPEIT5_VCF } from '../modules/local/ShortVariants/ShapeIt_5_1_1/main' 
 include { createABtable } from '../modules/local/ShortVariants/ABtables/CreateABtables/main' 
-include { mergeABtable } from '../modules/local/ShortVariants/ABtables/MergeABtables/main' 
 include { dioscuri } from '../modules/local/ShortVariants/Dioscuri/1.1.2/main'
 include { PTATO_CNV_CELL; PTATO_CNV_BATCH } from '../modules/local/CNV/ptato_cnv/main'
 include { DIOSCURI_BATCH_REPORT } from '../modules/local/ShortVariants/Dioscuri/1.1.2/batch_report'
 include { getContext } from '../modules/local/ShortVariants/getContext/main' 
-include { sort } from '../modules/local/ShortVariants/bedtools/sort/main' 
-include { closest } from '../modules/local/ShortVariants/bedtools/closest/main' 
-include { groupby as groupby1; groupby as groupby2  } from '../modules/local/ShortVariants/bedtools/groupby/main' 
-include { intersect } from '../modules/local/ShortVariants/bedtools/intersect/main'
-include { intersectAll } from '../modules/local/ShortVariants/bedtools/intersectAll/main'
-include { groupbyAll } from '../modules/local/ShortVariants/bedtools/groupbyAll/main'
+include { contextFeatures } from '../modules/local/ShortVariants/bedtools/features/main'
 include { SplitVcfs } from '../modules/local/ShortVariants/GATK/4.2.6.1/splitVCF/main'
 include { excludeIndels } from '../modules/local/ShortVariants/excludeIndels/main'
 include { createSnvRfTable } from '../modules/local/ShortVariants/createRFtable/SNV/main'
@@ -184,12 +180,14 @@ workflow ShortVariants {
                 def ids = bam_sample_ids instanceof List ? bam_sample_ids : [ bam_sample_ids ]
                 [ donor_id, germline_sample_id, ids.findAll{ s -> s != bulk_name } ]
             }
-        ch_smurf_per_cell = smurf.out.smurf_filtered_single_vcf
+        // [ donor_id, sample_id, vcf.gz, tbi ]: SMuRF bgzips and indexes the per-cell VCFs itself
+        ch_somatic_vcf = smurf.out.smurf_filtered_single_vcf
             .join( ch_smurf_cells, by: 0 )
-            .flatMap{ donor_id, vcfs, germline_sample_id, cells ->
-                def suffix = '.SMuRF.filtered.vcf'
+            .flatMap{ donor_id, vcfs, tbis, germline_sample_id, cells ->
+                def suffix = '.SMuRF.filtered.vcf.gz'
                 def prefix = "${germline_sample_id}_".toString()
-                (vcfs instanceof List ? vcfs : [ vcfs ]).collect{ f ->
+                def tbi_of = [ tbis ].flatten().collectEntries { t -> [ (t.getName().toString()): t ] }
+                [ vcfs ].flatten().collect{ f ->
                     def name = f.getName().toString()
                     def cell = ( name.startsWith(prefix) && name.endsWith(suffix) ) ?
                         name.substring(prefix.size(), name.size() - suffix.size()) : null
@@ -197,11 +195,9 @@ workflow ShortVariants {
                         log.warn "SMuRF wrote ${name}, which is not a cell of the samplesheet - skipped"
                         return null
                     }
-                    [ donor_id, "${germline_sample_id}_${cell}".toString(), f ]
+                    [ donor_id, "${germline_sample_id}_${cell}".toString(), f, tbi_of["${name}.tbi".toString()] ]
                 }.findAll{ x -> x != null }
             }
-        smurf_bgziptabix( toNfcore( ch_smurf_per_cell ) )
-        ch_somatic_vcf = fromNfcore( smurf_bgziptabix.out.gz_tbi )
         
 
         // abtables 
@@ -230,30 +226,34 @@ workflow ShortVariants {
             }
             shapeit5( input_germline_vcfs_chroms
                 .map { donor_id, sample_id, vcf, tbi, chrom -> [ donor_id, sample_id, vcf, tbi, chrom ] + per_chrom[chrom] } )
+            // [ donor_id, sample_id, chrom, vcf.gz, tbi ]: SHAPEIT5_VCF indexes its VCF itself
             SHAPEIT5_VCF( shapeit5.out.phased_bcf )
-            ch_phased_raw = SHAPEIT5_VCF.out.phased_vcf
+            phased_vcfs = SHAPEIT5_VCF.out.phased_vcf
         } else {
             // SHAPEIT4 4.2.2 (as in PTATO 2.0.0 before 2026-11-20; kept for comparison): all resource files staged
             shapeit( input_germline_vcfs_chroms, channel.value( chr_ref_files ), channel.value( chr_maps_files ) )
-            ch_phased_raw = shapeit.out.phased_vcf
+            // phased VCFs are already compressed: index only (the file itself travels in meta.vcf)
+            // the chromosome travels in meta (phase B3: was parsed back from the file name)
+            shapeit_tabix( shapeit.out.phased_vcf
+                .map{ donor_id, sample_id, chrom, phased_vcf ->
+                [ [ id: phased_vcf.name, donor_id: donor_id, sample_id: sample_id, chrom: chrom, vcf: phased_vcf ], phased_vcf ]
+                } )
+            phased_vcfs = shapeit_tabix.out.tbi
+                .map{ meta, vcf_tbi -> [ meta.donor_id, meta.sample_id, meta.chrom, meta.vcf, vcf_tbi ] }
         }
-        // phased VCFs are already compressed: index only (the file itself travels in meta.vcf)
-        // the chromosome travels in meta (phase B3: was parsed back from the file name)
-        shapeit_tabix( ch_phased_raw
-            .map{ donor_id, sample_id, chrom, phased_vcf ->
-            [ [ id: phased_vcf.name, donor_id: donor_id, sample_id: sample_id, chrom: chrom, vcf: phased_vcf ], phased_vcf ]
-            } )
-        phased_vcfs = shapeit_tabix.out.tbi
-            .map{ meta, vcf_tbi -> [ meta.donor_id, meta.sample_id, meta.chrom, meta.vcf, vcf_tbi ] }
-        AB_input = phased_vcfs
+        // allelic-balance table per cell: one task with all chromosomes of the donor (was a task per chromosome + a merge)
+        ch_ab_phased = phased_vcfs
+            .map { donor_id, _sample_id, chrom, vcf, tbi -> [ donor_id, chrom, vcf, tbi ] }
+            .groupTuple( by: 0, size: chroms.size() )
+            .map { row -> sortedGroup(row, 1, 1) }          // by file name: a stable command line for -resume
+        AB_input = ch_ab_phased
             .combine( ch_germline_vcf, by: 0 )
             .combine( ch_somatic_vcf, by: 0 )
             .map{
-            donor_id, _phased_sample_id, chrom, phased_vcf_gz, phased_tbi, _germline_sample_id, germline_vcf_gz, germline_tbi, somatic_sample_id, somatic_vcf_gz, somatic_tbi ->
-            [ donor_id, somatic_sample_id, chrom, phased_vcf_gz, phased_tbi, germline_vcf_gz, germline_tbi, somatic_vcf_gz, somatic_tbi ]
+            donor_id, ab_chroms, phased_vcf_gzs, phased_tbis, _germline_sample_id, germline_vcf_gz, germline_tbi, somatic_sample_id, somatic_vcf_gz, somatic_tbi ->
+            [ donor_id, somatic_sample_id, ab_chroms, phased_vcf_gzs, phased_tbis, germline_vcf_gz, germline_tbi, somatic_vcf_gz, somatic_tbi ]
             }
         createABtable(AB_input, ch_normal_id)
-        mergeABtable(createABtable.out.groupTuple( by: [0,1] ).map { row -> sortedGroup(row, 2, 0) })
         
         
         // Dioscuri 1.1.2 (replaces Walker 3.0.0, 2026-12-02) - per cell with only that cell's BAM. With
@@ -326,12 +326,10 @@ workflow ShortVariants {
             }
         }
         dioscuri( input_dioscuri, fasta, fai, ch_normal_id, sig_file ?: [], ch_cnv_table )
-        dioscuri_bgziptabix( toNfcore( dioscuri.out.dioscuri_out
-            .map{ donor_id, sample_id, dioscuri_vcf, _dioscuri_bed, _dioscuri_txt ->
-                [ donor_id, sample_id, dioscuri_vcf ]
+        ch_dioscuri_vcf = dioscuri.out.dioscuri_out       // Dioscuri's VCF, bgzipped + indexed in the same task
+            .map{ donor_id, sample_id, dioscuri_vcf, dioscuri_tbi, _dioscuri_bed, _dioscuri_txt ->
+                [ donor_id, sample_id, dioscuri_vcf, dioscuri_tbi ]
             }
-        ) )
-        ch_dioscuri_vcf = fromNfcore( dioscuri_bgziptabix.out.gz_tbi )
         // one summary report for all cells of the run (the per-cell QC reports stay)
         DIOSCURI_BATCH_REPORT( dioscuri.out.qc
             .map { donor_id, _sample_id, _pdf, tsv -> [ donor_id, tsv ] }
@@ -339,33 +337,21 @@ workflow ShortVariants {
             .map { donor_id, tsvs -> [ donor_id, tsvs.toSorted { f -> f.name } ] } )
 
 
-        // context beds 
+        // context BED per cell, then its genomic features (sort, closest / intersect per feature, groupby: one task)
         getContext(ch_somatic_vcf)
-        sort(getContext.out)
-
-
-        // features 
-        // feature BED files checked at start-up
-        ( params.features.closest + params.features.intersect ).each{ feature -> file( feature[1], checkIfExists: true ) }
-        closest_features = channel.from( params.features.closest )
-        closest_input_files = sort.out.combine( closest_features )
-        closest( closest_input_files )
-        groupby1( closest.out )
-
-
-        // intersect 
-        intersect_features = channel.from( params.features.intersect )
-        intersect_input_files = sort.out.combine( intersect_features ) 
-        intersect( intersect_input_files )
-        groupby2( intersect.out )
-
-
-        // groupby 
-        merged_features = groupby2.out.groupTuple( by: [0,1] ).map { row -> sortedGroup(row, 2, 0) }
-            .join( groupby1.out.groupTuple( by: [0,1] ).map { row -> sortedGroup(row, 2, 0) }, by: [0,1] )
-        input_files = sort.out.join(merged_features, by: [0,1] )
-        intersectAll( input_files )
-        groupbyAll( intersectAll.out )
+        // feature BED files checked at start-up; every file staged once (genebody.sorted.bed serves GENEBODY and TSB)
+        def all_features = params.features.closest + params.features.intersect
+        def feature_names = all_features.collect { f -> f[0] }
+        if ( feature_names.unique( false ).size() != feature_names.size() ) {
+            error "Feature names must be unique across features.closest and features.intersect: ${feature_names}"
+        }
+        def feature_files = all_features.collect { f -> file( f[1], checkIfExists: true ) }.unique { f -> f.toString() }
+        if ( feature_files.collect { f -> f.name }.unique( false ).size() != feature_files.size() ) {
+            error "Feature BED files must have different file names: ${feature_files*.toString()}"
+        }
+        def as_spec = { fs -> fs.collect { f -> [ f[0], file( f[1] ).name, f[2] ] } }
+        contextFeatures( getContext.out, feature_files, as_spec.call( params.features.closest ), as_spec.call( params.features.intersect ) )
+        ch_context_bed = contextFeatures.out.sorted_bed
 
         // split VCFs 
         SplitVcfs( ch_somatic_vcf )
@@ -379,16 +365,13 @@ workflow ShortVariants {
                 [donor_id, sample_id, indel_vcf, indel_tbi]
             }
         indel_input_files = somatic_indel_vcfs
-            .combine( sort.out, by: [0,1] )
+            .combine( ch_context_bed, by: [0,1] )
             .map{ donor_id, sample_id, vcf, tbi, context -> [ donor_id, sample_id, vcf, tbi, context, indel_list_flags ? indel_list_flags.join(',') : '-' ] }
         excludeIndels( indel_input_files )
-        excludeIndels_bgziptabix( toNfcore( excludeIndels.out ) )
-        ch_indel_ptato_vcf = fromNfcore( excludeIndels_bgziptabix.out.gz_tbi )
-        // filtered indels (as PTATO v1): <cell>.indels.ptato.filtered.vcf.gz, read by ASAP's interval-list script
+        ch_indel_ptato_vcf = excludeIndels.out              // [ donor_id, sample_id, vcf.gz, tbi ]
+        // filtered indels (as PTATO v1): <cell>.indels.ptato.filtered.vcf.gz, read by ASAP's interval-list script;
+        // and every candidate with the PTATO / Dioscuri annotation: published as <cell>.indels.ptato.vcf.gz
         ptatoIndelFilter( ch_indel_ptato_vcf.join( ch_dioscuri_vcf, by: [0,1] ) )
-        ptatoIndelFilter_bgziptabix( toNfcore( ptatoIndelFilter.out.ptatofilter_out ) )
-        // every candidate with the PTATO / Dioscuri annotation: published as <cell>.indels.ptato.vcf.gz
-        indelComplete_bgziptabix( toNfcore( ptatoIndelFilter.out.annotated ) )
 
         // SNV 
         somatic_snv_vcfs = SplitVcfs.out
@@ -396,12 +379,11 @@ workflow ShortVariants {
                 donor_id, sample_id, snv_vcf, snv_tbi, _indel_vcf, _indel_tbi ->
                 [donor_id, sample_id, snv_vcf, snv_tbi]
             }
-        createSnvRfTable( mergeABtable.out.combine( groupbyAll.out, by: [0,1] ) )
+        createSnvRfTable( createABtable.out.combine( contextFeatures.out.features, by: [0,1] ) )
         input_test_snv_rf = somatic_snv_vcfs.combine( createSnvRfTable.out, by: [0,1] )
         def rf_rds = file( params.snvs.randomforest, checkIfExists: true )
         test_snv_rf( input_test_snv_rf, rf_rds )
-        test_snv_rf_bgziptabix( toNfcore( test_snv_rf.out ) )
-        ch_snv_ptato_vcf = fromNfcore( test_snv_rf_bgziptabix.out.gz_tbi )
+        ch_snv_ptato_vcf = test_snv_rf.out                 // [ donor_id, sample_id, vcf.gz, tbi ]
 
         input_ptato_cutoff = ch_snv_ptato_vcf
             .join( ch_dioscuri_vcf, by: [0,1] )
@@ -413,24 +395,26 @@ workflow ShortVariants {
             .join( ch_snv_ptato_vcf, by: [0,1] )
             .join( ch_dioscuri_vcf, by: [0,1] )
         ptatoFilter(input_ptato_filter)
-        // filtered VCF compressed + indexed, as in PTATO v1 (filter_ptato_vcfs.nf)
-        ptatoFilter_bgziptabix( toNfcore( ptatoFilter.out.ptatofilter_out ) )
+        // filtered VCF compressed + indexed (in ptatoFilter), as in PTATO v1 (filter_ptato_vcfs.nf)
+        ch_snv_filtered = ptatoFilter.out.ptatofilter_out  // [ donor_id, sample_id, vcf.gz, tbi ]
         // every candidate with the PTATO / Dioscuri annotation: published as <cell>.snvs.ptato.vcf.gz
         // Clonal rescue (params.clonal_rescue; thresholds.ini [PTATO] clonal_rescue_*): the published complete VCFs also mark SNVs that are PASS in
         // other cells of the batch. The QC report reads them too (it counts the rescued records).
-        ch_snv_complete = ptatoFilter.out.annotated
+        ch_snv_complete = ptatoFilter.out.annotated_gz     // [ donor_id, sample_id, vcf.gz, tbi ]
         if ( params.clonal_rescue.toString().toBoolean() ) {
             PTATO_CLONAL_RESCUE( ptatoFilter.out.annotated
                 .map{ donor_id, _sample_id, vcf -> [ donor_id, vcf ] }
                 .groupTuple( by: 0 )
                 .map{ donor_id, vcfs -> [ donor_id, vcfs.toSorted { f -> f.name } ] }
                 .join( smurf.out.smurf_vcf, by: 0 ) )
+            // bgzipped + indexed by PTATO_CLONAL_RESCUE itself
             ch_snv_complete = PTATO_CLONAL_RESCUE.out.annotated
-                .flatMap{ donor_id, vcfs -> [ vcfs ].flatten().collect{ f ->
-                    [ donor_id, f.name.replace('.snvs.ptato.annotated.vcf', ''), f ] } }
+                .flatMap{ donor_id, vcfs, tbis ->
+                    def tbi_of = [ tbis ].flatten().collectEntries { t -> [ (t.name.toString()): t ] }
+                    [ vcfs ].flatten().collect{ f ->
+                        [ donor_id, f.name.replace('.snvs.ptato.annotated.vcf.gz', ''), f, tbi_of["${f.name}.tbi".toString()] ] } }
         }
-        snvComplete_bgziptabix( toNfcore( ch_snv_complete ) )
-        ptato_filtered_vcfs_tables = fromNfcore( ptatoFilter_bgziptabix.out.gz_tbi )
+        ptato_filtered_vcfs_tables = ch_snv_filtered
             .join( ptatoCutoff.out.ptatofilter_out.map{ donor_id, sample_id, ptato_table, _ptaprob_cutoff -> [ donor_id, sample_id, ptato_table ] }, by: [0,1] )
 
 
@@ -459,9 +443,9 @@ workflow ShortVariants {
         // summary table per batch (phase B3): per cell SMuRF calls, cutoff, PASS SNVs / indels, Dioscuri decisions
         ch_summary_input = ch_somatic_vcf
             .map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] }
-            .join( fromNfcore( ptatoFilter_bgziptabix.out.gz_tbi ).map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] }, by: [0,1] )
+            .join( ch_snv_filtered.map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] }, by: [0,1] )
             .join( ptatoCutoff.out.ptatofilter_out.map{ donor_id, sample_id, _table, cutoff -> [ donor_id, sample_id, cutoff ] }, by: [0,1] )
-            .join( fromNfcore( ptatoIndelFilter_bgziptabix.out.gz_tbi ).map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] }, by: [0,1] )
+            .join( ptatoIndelFilter.out.ptatofilter_out.map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] }, by: [0,1] )
             .groupTuple( by: 0 )
             .map { row -> sortedGroup(row, 1, 0) }
         PTATO_SUMMARY( ch_summary_input )
@@ -469,21 +453,20 @@ workflow ShortVariants {
         // annotated donor VCF per batch (phase B3): PTAprob used, PASS/FAIL, Dioscuri DS / DSP / DSC / DSR per cell
         def vcf_only = { ch -> ch.map{ donor_id, sample_id, vcf, _tbi -> [ donor_id, sample_id, vcf ] } }
         ch_donor_vcf_input = vcf_only.call( ch_snv_ptato_vcf )
-            .join( vcf_only.call( fromNfcore( ptatoFilter_bgziptabix.out.gz_tbi ) ), by: [0,1] )
+            .join( vcf_only.call( ch_snv_filtered ), by: [0,1] )
             .join( vcf_only.call( ch_indel_ptato_vcf ), by: [0,1] )
-            .join( vcf_only.call( fromNfcore( ptatoIndelFilter_bgziptabix.out.gz_tbi ) ), by: [0,1] )
+            .join( vcf_only.call( ptatoIndelFilter.out.ptatofilter_out ), by: [0,1] )
             .join( vcf_only.call( ch_dioscuri_vcf ), by: [0,1] )
             .join( ptatoCutoff.out.ptatofilter_out.map{ donor_id, sample_id, _table, cutoff -> [ donor_id, sample_id, cutoff ] }, by: [0,1] )
             .groupTuple( by: 0 )
             .map { row -> sortedGroup(row, 1, 0) }
-        PTATO_DONOR_VCF( ch_donor_vcf_input )
-        donorVcf_bgziptabix( toNfcore( PTATO_DONOR_VCF.out.vcf.map{ run_id, vcf -> [ run_id, run_id, vcf ] } ) )
+        PTATO_DONOR_VCF( ch_donor_vcf_input )               // bgzipped + indexed in the same task
 
         // PostQC report per batch (qc/post/): per cell the filtering, burden, spectra, germline recovery and QC
         if ( params.run.PostQC.toString().toBoolean() ) {
             def one = { donor_id, _sample_id, file -> [ donor_id, file ] }
-            ch_postqc_files = ch_snv_complete.map( one )
-                .mix( fromNfcore( indelComplete_bgziptabix.out.gz_tbi ).map{ d, s, vcf, _tbi -> [ d, s, vcf ] }.map( one ),
+            ch_postqc_files = ch_snv_complete.map{ d, s, vcf, _tbi -> [ d, s, vcf ] }.map( one )
+                .mix( ptatoIndelFilter.out.annotated.map{ d, s, vcf, _tbi -> [ d, s, vcf ] }.map( one ),
                       ptatoCutoff.out.ptatofilter_out.flatMap{ d, _s, table, cutoff -> [ [ d, table ], [ d, cutoff ] ] },
                       ptatoCutoff.out.cosine.map( one ),
                       dioscuri.out.qc.map{ d, _s, _pdf, tsv -> [ d, tsv ] },
@@ -505,7 +488,6 @@ workflow ShortVariants {
 
         // ToDo: 
         // Should we build in a check if input vcf is zipped? 
-        // Change bgzip and tabix with nf-core versions
         // Lower resources for snpsift? 
         // Will this workflow be to big?
         // Get bedtools to be nf-core 

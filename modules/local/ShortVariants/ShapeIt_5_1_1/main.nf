@@ -41,7 +41,7 @@ process shapeit5 {
     """
 }
 
-// BCF -> bgzipped VCF (same records and genotypes)
+// BCF -> bgzipped VCF (same records and genotypes) + its tabix index
 process SHAPEIT5_VCF {
   tag {"SHAPEIT5_VCF ${sample_id} ${chrom}"}
   label 'process_low'
@@ -53,14 +53,15 @@ process SHAPEIT5_VCF {
     tuple( val(donor_id), val(sample_id), val(chrom), path(bcf) )
 
   output:
-    tuple( val(donor_id), val(sample_id), val(chrom), path("${sample_id}.${chrom}.phased.vcf.gz"), emit: phased_vcf)
+    tuple( val(donor_id), val(sample_id), val(chrom), path("${sample_id}.${chrom}.phased.vcf.gz"), path("${sample_id}.${chrom}.phased.vcf.gz.tbi"), emit: phased_vcf)
 
   script:
     """
     bcftools view --no-version -Oz -o ${sample_id}.${chrom}.phased.vcf.gz ${bcf}
+    bcftools index --tbi ${sample_id}.${chrom}.phased.vcf.gz     # the index here (was a separate tabix task per chromosome)
     """
   stub:
     """
-    touch ${sample_id}.${chrom}.phased.vcf.gz
+    touch ${sample_id}.${chrom}.phased.vcf.gz ${sample_id}.${chrom}.phased.vcf.gz.tbi
     """
 }
