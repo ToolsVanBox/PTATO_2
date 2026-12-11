@@ -24,7 +24,7 @@ process PTATO_CNV_CELL {
     """
     MPLCONFIGDIR=\$PWD/.mpl ptato_cnv.py --sample ${cell} --out ${cell} \\
       --cobalt ${cobalt_ratio} --pon ${cobalt_pon} --centromeres ${centromeres} \\
-      --germline-vcf ${germline_vcf} --normal-sample ${normal} ${phased} ${args}
+      --germline-vcf ${germline_vcf} --normal-sample ${normal} ${phased} --sex ${params.cnv_sex} ${args}
     """
   stub:
     """

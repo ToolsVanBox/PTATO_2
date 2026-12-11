@@ -30,6 +30,19 @@ Method (autosomes):
      Phased data only: a gain whose haplotypes are balanced and whose depth is below 3.5 copies is not called either
      (high_depth_unconfirmed in the bins file).
      An LOH run is kept or dropped as a whole (--min-loh-mb), so a depth change inside it never removes part of it.
+  The model's levels (BAF, haplotype BAF, depth centre and noise) and the cell QC come from the autosomes only.
+
+Sex chromosomes (--sex auto, the default; the pseudo-autosomal regions PAR1 / PAR2 are left out):
+  The sex comes from the normal: heterozygous sites per Mb on X outside the PARs, relative to the autosomes (the
+  same het filters; about 0.6 in a female, near 0 in a male). female >= --female-het-ratio; male <= --male-het-ratio
+  and the cell's X depth below 1.5 copies (an input without X sites also has a ratio of 0); anything else, or no X
+  depth: unknown, and X / Y are left out (as with --sex none). --sex male / female sets it.
+  female: X is modelled like an autosome (2 copies, BAF and LOH); Y is left out.
+  male:   X and Y have one copy and no het sites, so depth only: copy number 0, 1, 2, 3, 4 with 1 expected; a run of
+          0 is a loss, of 2 or more a gain, if at least --min-haploid-mb long. No cnLOH can be seen. Their rows have
+          loh = yes (one haplotype only), so Dioscuri still marks the region (it ignores 2 copies without LOH).
+  The PTA panel of normals is male (--pon-sex male): its X and Y counts are doubled before the comparison, as v1's
+  /2 on the X / Y ratio. The v1 depth file (--depth) is already corrected that way.
 
 Outputs: <out>.cnv.tsv          every region (Dioscuri --cnv-table format)
          <out>.cnv.filtered.tsv rows of regions of at least --min-report-mb (adjacent pieces joined); for reports
@@ -46,8 +59,14 @@ import sys
 
 import numpy as np
 
-VERSION = '0.2.0'
+VERSION = '0.3.0'
 AUTOSOMES = [str(i) for i in range(1, 23)]
+SEX_CHROMOSOMES = ['X', 'Y']
+CHROMOSOMES = AUTOSOMES + SEX_CHROMOSOMES
+# GRCh38 pseudo-autosomal regions (1-based, inclusive): two copies in both sexes, reads split between X and Y
+PAR = {'X': [(10001, 2781479), (155701383, 156030895)], 'Y': [(10001, 2781479), (56887903, 57217415)]}
+X_OUTSIDE_PAR_BP = PAR['X'][1][0] - PAR['X'][0][1] - 1
+PON_COPIES = {'male': {'X': 1, 'Y': 1}, 'female': {'X': 2, 'Y': 0}}     # copies of X / Y in the panel of normals
 CN_STATES = np.array([0.0, 1.0, 2.0, 3.0, 4.0])
 COLUMNS = ['sample', 'chrom', 'start', 'end', 'copy_number', 'loh', 'event', 'depth_cn', 'baf_dev', 'phased_dev', 'n_bins',
            'n_sites']
@@ -114,6 +133,14 @@ def in_centromere(chrom, starts, ends, centromeres, extension):
     return (starts <= b + extension) & (ends >= a - extension)
 
 
+def in_par(chrom, starts, ends):
+    """True where [start, end] overlaps a pseudo-autosomal region (X and Y only)."""
+    out = np.zeros(len(starts), bool)
+    for a, b in PAR.get(chrom, ()):
+        out |= (starts <= b) & (ends >= a)
+    return out
+
+
 def centromere_lines(centromeres, extension):
     """{chrom: [positions]}: the edges of the excluded centromere regions, for plots. Only the long-arm edge on the
     acrocentric chromosomes, which have no short-arm data."""
@@ -123,10 +150,13 @@ def centromere_lines(centromeres, extension):
     return out
 
 
-def depth_from_cobalt(cobalt, pon, centromeres, extension, low_q, high_q):
+def depth_from_cobalt(cobalt, pon, centromeres, extension, low_q, high_q, pon_sex='male'):
     """The v1 normalisation (Filter_COBALT.R): scale to the panel's autosomal total, divide by the panel mean per
-    1 kb bin; drop bins with an extreme panel mean and bins at the centromeres. -> {chrom: (pos, copy number)}, prefix"""
-    everything = AUTOSOMES + ['X', 'Y']                 # X and Y only take part in the panel quantiles, as in v1
+    1 kb bin; drop bins with an extreme panel mean and bins at the centromeres. -> {chrom: (pos, copy number)}, prefix
+    X and Y: the quantile limits come from the unscaled panel (as in v1, so the autosomal bins are unchanged); then the
+    panel mean is scaled to two copies (a male panel has one), so 2 = two copies as on the autosomes. PAR bins are
+    dropped. A female panel has no Y."""
+    everything = CHROMOSOMES
     cell, prefix = read_columns(cobalt, ['position', 'tumorReadCount'], everything)
     panel, _ = read_columns(pon, ['position', 'mean'], everything)
     cell = {c: np.array(v, float) for c, v in cell.items()}
@@ -143,20 +173,27 @@ def depth_from_cobalt(cobalt, pon, centromeres, extension, low_q, high_q):
     means = np.concatenate([merged[c][2] for c in shared])
     lo, hi = np.quantile(means, [low_q, high_q])
     out = {}
-    for c in autosomes:
+    for c in shared:
+        copies = 2 if c in AUTOSOMES else PON_COPIES[pon_sex][c]
+        if not copies:
+            continue
         pos, count, mean = merged[c]
-        keep = (mean >= lo) & (mean <= hi) & (mean > 0) & ~in_centromere(c, pos, pos + 999, centromeres, extension)
-        out[c] = (pos[keep], 2.0 * count[keep] / factor / mean[keep])
+        scaled = mean * 2.0 / copies
+        keep = (scaled >= lo) & (scaled <= hi) & (mean > 0) & ~in_centromere(c, pos, pos + 999, centromeres, extension)
+        if c in SEX_CHROMOSOMES:
+            keep &= ~in_par(c, pos, pos + 999)
+        out[c] = (pos[keep], 2.0 * count[keep] / factor / scaled[keep])
     return out, prefix
 
 
 def depth_from_v1(path, centromeres, extension):
-    rows, prefix = read_columns(path, ['position', 'filteredReadCount', 'FILTER'])
+    """v1's normalised depth: X and Y already corrected for the male panel (Filter_COBALT.R halves their ratio)."""
+    rows, prefix = read_columns(path, ['position', 'filteredReadCount', 'FILTER'], CHROMOSOMES)
     out = {}
     for c, v in rows.items():
         keep = [r for r in v if r[2] == 'PASS']
         pos, value = np.array([int(r[0]) for r in keep], np.int64), 2.0 * np.array([float(r[1]) for r in keep])
-        outside = ~in_centromere(c, pos, pos + 999, centromeres, extension)
+        outside = ~in_centromere(c, pos, pos + 999, centromeres, extension) & ~in_par(c, pos, pos + 999)
         out[c] = (pos[outside], value[outside])
     return out, prefix
 
@@ -170,16 +207,16 @@ def baf_sites(path, centromeres, args):
     extra = ['alt_hap'] if 'alt_hap' in head else []
     if 'VAF' in head:
         depth_column = ['DP_Sample'] if 'DP_Sample' in head else []
-        rows, _ = read_columns(path, ['position', 'VAF'] + depth_column + extra)
+        rows, _ = read_columns(path, ['position', 'VAF'] + depth_column + extra, CHROMOSOMES)
         for c, v in rows.items():
             v = [r for r in v if r[1] not in ('NA', 'NaN')]
             pos, vaf = np.array([int(r[0]) for r in v], np.int64), np.array([float(r[1]) for r in v])
             dp = np.array([float(r[2]) for r in v]) if depth_column else np.ones(len(v))
             hap = np.array([phase_of.get(r[-1], 0) if extra else 0 for r in v], np.int8)
-            keep = ~in_centromere(c, pos, pos, centromeres, args.centromere_extension)
+            keep = ~in_centromere(c, pos, pos, centromeres, args.centromere_extension) & ~in_par(c, pos, pos)
             out[c] = (pos[keep], vaf[keep], dp[keep], hap[keep])
         return out                                            # normal-het and depth filters already applied upstream
-    rows, _ = read_columns(path, ['position', 'normal_ref', 'normal_alt', 'cell_ref', 'cell_alt'] + extra)
+    rows, _ = read_columns(path, ['position', 'normal_ref', 'normal_alt', 'cell_ref', 'cell_alt'] + extra, CHROMOSOMES)
     for c, v in rows.items():
         a = np.array([[0 if x in ('.', 'NA', '') else int(x) for x in r[:5]] for r in v], np.int64)
         hap = np.array([phase_of.get(r[5], 0) if extra else 0 for r in v], np.int8)
@@ -193,7 +230,7 @@ def het_sites(chrom, pos, nr, na, cr, ca, hap, centromeres, args):
     n_vaf = na / np.maximum(n_dp, 1)
     keep = ((n_dp > args.min_depth_normal) & (c_dp > args.min_depth_cell)
             & (n_vaf > args.normal_vaf[0]) & (n_vaf < args.normal_vaf[1])
-            & ~in_centromere(chrom, pos, pos, centromeres, args.centromere_extension))
+            & ~in_centromere(chrom, pos, pos, centromeres, args.centromere_extension) & ~in_par(chrom, pos, pos))
     return pos[keep], ca[keep] / c_dp[keep], c_dp[keep].astype(float), hap[keep]
 
 
@@ -238,7 +275,7 @@ def sites_from_vcf(germline_vcf, phased_vcfs, normal, cell, centromeres, args):
                 continue
             p = line.rstrip('\r\n').split('\t')
             chrom = bare(p[0])
-            if chrom not in AUTOSOMES or len(p[3]) != 1 or len(p[4]) != 1 or (common_only and 'GNOMAD_COMMON=1' not in p[7]):
+            if chrom not in CHROMOSOMES or len(p[3]) != 1 or len(p[4]) != 1 or (common_only and 'GNOMAD_COMMON=1' not in p[7]):
                 continue
             keys = p[8].split(':')
             if 'AD' not in keys:
@@ -333,12 +370,66 @@ def site_points(arm):
     return x, values[row, col] + shift, row
 
 
-def make_bins(depth, sites, centromeres, args):
-    """List of arms: dict(chrom, arm, start, end, depth, baf, vaf, n_kb, n_sites), one array element per bin.
+def x_het_ratio(sites):
+    """Het sites per bp on X outside the PARs, relative to the autosomes (over the span of their sites); NaN with too
+    few autosomal sites. The sites passed the normal-het filters, so this is a property of the normal."""
+    n_auto = sum(len(sites[c][0]) for c in AUTOSOMES if c in sites)
+    span = sum(int(sites[c][0].max() - sites[c][0].min()) for c in AUTOSOMES if c in sites and len(sites[c][0]) > 1)
+    if n_auto < 10000 or not span:
+        return float('nan')
+    n_x = len(sites['X'][0]) if 'X' in sites else 0
+    return (n_x / X_OUTSIDE_PAR_BP) / (n_auto / span)
+
+
+def x_depth_ratio(depth):
+    """Median depth of X outside the PARs relative to the autosomes, times 2 (about 2 female, 1 male); NaN without X."""
+    x = depth.get('X', (np.array([]), np.array([])))[1]
+    auto = np.concatenate([depth[c][1] for c in AUTOSOMES if c in depth] or [np.array([])])
+    if len(x) < 1000 or not len(auto):
+        return float('nan')
+    return 2.0 * float(np.median(x)) / float(np.median(auto))
+
+
+def decide_sex(sites, depth, args):
+    """('female' | 'male' | 'unknown', het ratio): --sex, or with --sex auto from x_het_ratio (the normal). Male also
+    needs the cell's X depth below 1.5 copies: an input without X sites (e.g. a VCF of the autosomes) has a ratio of 0
+    too. No X depth: unknown. 'none' leaves X / Y out."""
+    ratio = x_het_ratio(sites)
+    if args.sex != 'auto':
+        return args.sex, ratio
+    x_depth = x_depth_ratio(depth)
+    if not x_depth == x_depth:
+        return 'unknown', ratio
+    if ratio >= args.female_het_ratio:
+        return 'female', ratio
+    if ratio <= args.male_het_ratio and x_depth < 1.5:
+        return 'male', ratio
+    return 'unknown', ratio                                     # also NaN: too few sites to tell
+
+
+def ploidy_of(sex):
+    """{chrom: expected copies} of the chromosomes to call."""
+    out = {c: 2 for c in AUTOSOMES}
+    if sex == 'female':
+        out['X'] = 2
+    elif sex == 'male':
+        out.update(X=1, Y=1)
+    return out
+
+
+def make_bins(depth, sites, centromeres, args, ploidy=None):
+    """List of arms: dict(chrom, arm, start, end, depth, baf, vaf, n_kb, n_sites, ploidy), one array element per bin.
     baf is the median |0.5 - VAF| of the bin (LOH model); hap the haplotype BAF from phased sites (gain model and
-    plots); vaf holds single sites for the plots of unphased data."""
+    plots); vaf holds single sites for the plots of unphased data. Chromosomes with one expected copy (male X / Y) get
+    no BAF: their het sites are mapping errors."""
+    ploidy = ploidy or {c: 2 for c in AUTOSOMES}
+    empty_sites = (np.array([], np.int64), np.array([]), np.array([]), np.array([], np.int8))
     arms = []
-    for c in AUTOSOMES:
+    for c in CHROMOSOMES:
+        if c not in ploidy:
+            continue
+        if ploidy[c] == 1:
+            sites = dict(sites, **{c: empty_sites})
         dpos, dval = depth.get(c, (np.array([], np.int64), np.array([])))
         spos, sval, sdp, shap = sites.get(c, (np.array([], np.int64), np.array([]), np.array([]), np.array([], np.int8)))
         top = max(dpos.max() + 999 if len(dpos) else 0, spos.max() if len(spos) else 0)
@@ -358,7 +449,7 @@ def make_bins(depth, sites, centromeres, args):
             if len(i):
                 arms.append({'chrom': c, 'arm': arm, 'start': start[i], 'end': end[i], 'depth': d[i], 'baf': y[i],
                              'n_kb': n_kb[i], 'n_sites': n_sites[i], 'vaf': vaf[i],
-                             'hap': hap[i]})
+                             'hap': hap[i], 'ploidy': ploidy[c]})
     return arms
 
 
@@ -404,10 +495,11 @@ def baf_levels(y, args):
     return np.array([mu0, mu1]), np.array([sd0, sd1])
 
 
-def phased_loh_loglik(arms, args):
-    """Per arm, the two-state (balanced / LOH) log likelihood of |haplotype BAF - 0.5|, or None without phased data."""
+def phased_loh_loglik(arms, args, fit=None):
+    """Per arm, the two-state (balanced / LOH) log likelihood of |haplotype BAF - 0.5|, or None without phased data.
+    The levels come from the arms in fit (default: all)."""
     dev = [np.abs(a['hap'] - 0.5) for a in arms]
-    pool = np.concatenate(dev)
+    pool = np.concatenate([np.abs(a['hap'] - 0.5) for a in (arms if fit is None else fit)])
     pool = pool[np.isfinite(pool)]
     if len(pool) < 500 or args.phase_loh_weight <= 0:
         return None
@@ -419,12 +511,13 @@ def phased_loh_loglik(arms, args):
     return [(student_loglik(d, mu, sd), np.isfinite(d)) for d in dev]
 
 
-def phase_evidence(arms, args):
+def phase_evidence(arms, args, fit=None):
     """Adds 'phase_ll' (bins x copy-number states) to every arm: what the haplotype BAF says about each state, for bins
     without LOH. Copy numbers 0-2 expect balanced haplotypes, 3 an imbalance of 2 to 1, 4 either (2:2 or 3:1).
-    -> (balanced level, imbalanced level) of |haplotype BAF - 0.5|, or (nan, nan) without phased data."""
+    -> (balanced level, imbalanced level) of |haplotype BAF - 0.5|, or (nan, nan) without phased data. The levels
+    come from the arms in fit (default: all)."""
     dev = [np.where(a['loh'], np.nan, np.abs(a['hap'] - 0.5)) for a in arms]
-    pool = np.concatenate(dev)
+    pool = np.concatenate([np.where(a['loh'], np.nan, np.abs(a['hap'] - 0.5)) for a in (arms if fit is None else fit)])
     pool = pool[np.isfinite(pool)]
     for a in arms:
         a['phase_ll'] = np.zeros((len(a['loh']), len(CN_STATES)))
@@ -444,10 +537,14 @@ def phase_evidence(arms, args):
 
 
 def call_cell(arms, args):
-    """Adds 'loh', 'cn' and 'cls' to every arm; returns the cell metrics."""
-    all_y = np.concatenate([a['baf'] for a in arms])
+    """Adds 'loh', 'cn' and 'cls' to every arm; returns the cell metrics. Levels, noise and the metrics come from the
+    autosomes; arms with one expected copy (male X / Y) go to call_haploid."""
+    auto = [a for a in arms if a['chrom'] in AUTOSOMES]
+    haploid = [a for a in arms if a.get('ploidy', 2) == 1]
+    arms = [a for a in arms if a.get('ploidy', 2) == 2]
+    all_y = np.concatenate([a['baf'] for a in auto])
     mu_y, sd_y = baf_levels(all_y, args)
-    phased_ll = phased_loh_loglik(arms, args)
+    phased_ll = phased_loh_loglik(arms, args, auto)
     for j, a in enumerate(arms):
         ll = student_loglik(a['baf'], mu_y, sd_y)
         if phased_ll:                              # bins with both measures: weighted mean of their log likelihoods
@@ -463,21 +560,21 @@ def call_cell(arms, args):
                 a['loh'][hi + 1:last + 1] = False
         drop_short(a, 'loh', args.min_loh_mb * 1e6)
 
-    balanced = np.concatenate([a['depth'][~a['loh'] & ~np.isnan(a['baf'])] for a in arms])
+    balanced = np.concatenate([a['depth'][~a['loh'] & ~np.isnan(a['baf'])] for a in auto])
     balanced = balanced[~np.isnan(balanced)]
     centre = float(np.median(balanced)) / 2.0 if len(balanced) >= 500 else 1.0
     rescaled = args.min_rescale <= centre <= args.max_rescale
     if not rescaled:
         centre = 1.0
-    for a in arms:
+    for a in arms + haploid:
         a['depth'] = a['depth'] / centre
-    steps = np.concatenate([np.diff(a['depth']) for a in arms])
+    steps = np.concatenate([np.diff(a['depth']) for a in auto])
     steps = steps[~np.isnan(steps)]
     noise = mad(steps) / math.sqrt(2) if len(steps) else float('nan')
     sd = max(noise, 0.15)
     sd_cn = sd * np.sqrt(np.maximum(CN_STATES, 0.5) / 2.0)           # noise grows with the copy number
     start = np.where(CN_STATES == 2, 0.0, -args.depth_penalty / 2)
-    phase_levels = phase_evidence(arms, args)
+    phase_levels = phase_evidence(arms, args, auto)
     for a in arms:
         ll = student_loglik(np.minimum(a['depth'], 5.0), CN_STATES, sd_cn) + a['phase_ll']
         a['cn'] = CN_STATES[viterbi(ll, args.depth_penalty, start)].astype(np.int64)
@@ -499,14 +596,48 @@ def call_cell(arms, args):
                     and a['end'][last] - a['start'][first] + 1 < args.min_gain_mb * 1e6:
                 cls[first:last + 1] = 'normal'
 
-    n = sum(len(a['cls']) for a in arms)
-    frac = {k: sum(int((a['cls'] == k).sum()) for a in arms) / n
+    for a in haploid:
+        call_haploid(a, sd_cn, args)
+
+    n = sum(len(a['cls']) for a in auto)
+    frac = {k: sum(int((a['cls'] == k).sum()) for a in auto) / n
             for k in ('cnLOH', 'loss', 'gain', 'low_depth_unconfirmed', 'high_depth_unconfirmed')}
     return {'baf_balanced': float(mu_y[0]), 'baf_balanced_sd': float(sd_y[0]), 'baf_loh': float(mu_y[1]),
             'depth_rescale': centre, 'depth_rescaled': 'yes' if rescaled else 'no', 'depth_noise': noise,
             'bins': n, **{'frac_' + k: v for k, v in frac.items()},
-            'phased_bins': sum(int(np.isfinite(a['hap']).sum()) for a in arms),
+            'phased_bins': sum(int(np.isfinite(a['hap']).sum()) for a in auto),
             'phased_balanced': phase_levels[0], 'phased_gain': phase_levels[1]}
+
+
+def call_haploid(a, sd_cn, args):
+    """One expected copy (male X / Y): no het sites, so depth only. Copy number 0-4 with 1 expected; runs of 0 are
+    losses, of 2 or more gains, kept if at least --min-haploid-mb long."""
+    a['loh'] = np.zeros(len(a['depth']), bool)
+    a['phase_ll'] = np.zeros((len(a['depth']), len(CN_STATES)))
+    start = np.where(CN_STATES == 1, 0.0, -args.depth_penalty / 2)
+    ll = student_loglik(np.minimum(a['depth'], 5.0), CN_STATES, sd_cn)
+    a['cn'] = CN_STATES[viterbi(ll, args.depth_penalty, start)].astype(np.int64)
+    cls = np.full(len(a['cn']), 'normal', dtype=object)
+    cls[a['cn'] == 0] = 'loss'
+    cls[a['cn'] >= 2] = 'gain'
+    for first, last in runs(cls):
+        if cls[first] != 'normal' and a['end'][last] - a['start'][first] + 1 < args.min_haploid_mb * 1e6:
+            cls[first:last + 1] = 'normal'
+    a['cls'] = cls
+
+
+def sex_metrics(arms, sex, ratio):
+    """Sex-chromosome columns of the QC table: the sex used, its het-site evidence, median depth of X and Y."""
+    def median_depth(chrom):
+        d = np.concatenate([a['depth'] for a in arms if a['chrom'] == chrom] or [np.array([])])
+        d = d[np.isfinite(d)]
+        return float(np.median(d)) if len(d) else float('nan')
+    out = {'sex': sex, 'x_het_ratio': ratio, 'x_depth_cn': median_depth('X'), 'y_depth_cn': median_depth('Y')}
+    for k in ('loss', 'cnLOH', 'gain'):
+        out['sexchrom_%s_mb' % k] = sum(int(a['end'][last] - a['start'][first] + 1)
+                                        for a in arms if a['chrom'] in SEX_CHROMOSOMES
+                                        for first, last in runs(a['cls']) if a['cls'][first] == k) / 1e6
+    return out
 
 
 def runs(labels):
@@ -535,7 +666,7 @@ def segments(arms, sample, prefix, args):
                 continue
             s = slice(first, last + 1)
             d, y = a['depth'][s], a['baf'][s]
-            loh = bool(a['loh'][s].mean() > 0.5)
+            loh = bool(a['loh'][s].mean() > 0.5) or a.get('ploidy', 2) == 1    # one copy expected: one haplotype
             cn = int(np.median(a['cn'][s]))
             rows.append({'sample': sample, 'chrom': prefix + a['chrom'], 'start': int(a['start'][first]),
                          'end': int(a['end'][last]), 'copy_number': cn, 'loh': 'yes' if loh else 'no',
@@ -598,16 +729,19 @@ def write_table(path, rows):
 
 def write_bins(path, arms, prefix):
     with open(path, 'w') as f:
-        f.write('chrom\tarm\tstart\tend\tdepth_cn\tbaf_dev\tn_kb\tn_sites\tcn_state\tloh_state\tclass\tbaf_values\thap_baf\n')
+        f.write('chrom\tarm\tstart\tend\tdepth_cn\tbaf_dev\tn_kb\tn_sites\tcn_state\tloh_state\tclass\tbaf_values\thap_baf'
+                '\tploidy\n')
         for a in arms:
+            ploidy = a.get('ploidy', 2)
             for i in range(len(a['start'])):
-                f.write('%s%s\t%s\t%d\t%d\t%s\t%s\t%d\t%d\t%d\t%s\t%s\t%s\t%s\n' % (
+                f.write('%s%s\t%s\t%d\t%d\t%s\t%s\t%d\t%d\t%d\t%s\t%s\t%s\t%s\t%d\n' % (
                     prefix, a['chrom'], a['arm'], a['start'][i], a['end'][i],
                     'NA' if np.isnan(a['depth'][i]) else '%.3f' % a['depth'][i],
                     'NA' if np.isnan(a['baf'][i]) else '%.3f' % a['baf'][i],
-                    a['n_kb'][i], a['n_sites'][i], a['cn'][i], 'LOH' if a['loh'][i] else 'balanced', a['cls'][i],
+                    a['n_kb'][i], a['n_sites'][i], a['cn'][i],
+                    'haploid' if ploidy == 1 else 'LOH' if a['loh'][i] else 'balanced', a['cls'][i],
                     ','.join('%.2f' % v for v in a['vaf'][i] if not np.isnan(v)) or 'NA',
-                    'NA' if np.isnan(a['hap'][i]) else '%.3f' % a['hap'][i]))
+                    'NA' if np.isnan(a['hap'][i]) else '%.3f' % a['hap'][i], ploidy))
 
 
 CLASS_COLOURS = {'loss': '#9ebcda', 'cnLOH': '#ffe58a', 'gain': '#f4a6a0'}
@@ -624,9 +758,9 @@ def pyplot():
 
 
 def genome_axis(lengths):
-    """{chrom: offset} on a concatenated autosomal axis, and its total length."""
+    """{chrom: offset} on a concatenated axis (autosomes, then X and Y when present), and its total length."""
     offset, total = {}, 0
-    for c in AUTOSOMES:
+    for c in CHROMOSOMES:
         if c in lengths:
             offset[c] = total
             total += lengths[c]
@@ -734,6 +868,17 @@ def parse_args(argv=None):
     m.add_argument('--default-balanced', type=float, default=0.15)
     m.add_argument('--min-rescale', type=float, default=0.67)
     m.add_argument('--max-rescale', type=float, default=1.5)
+    x = ap.add_argument_group('sex chromosomes')
+    x.add_argument('--sex', choices=['auto', 'female', 'male', 'none'], default='auto',
+                   help='auto: from the normal\'s het sites on X; none: autosomes only (as up to 0.2.0)')
+    x.add_argument('--female-het-ratio', type=float, default=0.3,
+                   help='auto: female at or above this X / autosome het-site density (about 0.6 expected)')
+    x.add_argument('--male-het-ratio', type=float, default=0.1,
+                   help='auto: male at or below this (near 0 expected); between the two: unknown, X / Y left out')
+    x.add_argument('--pon-sex', choices=['male', 'female'], default='male',
+                   help='sex of the panel of normals (the PTA panel is male); with --cobalt')
+    x.add_argument('--min-haploid-mb', type=float, default=5.0,
+                   help='shortest loss or gain on a chromosome with one expected copy (male X / Y)')
     q = ap.add_argument_group('cell QC (provisional limits)')
     q.add_argument('--max-baf-balanced', type=float, default=0.22)
     q.add_argument('--max-depth-noise', type=float, default=0.28)
@@ -755,15 +900,20 @@ def main(argv=None):
         depth, prefix = depth_from_v1(args.depth, centromeres, args.centromere_extension)
     else:
         depth, prefix = depth_from_cobalt(args.cobalt, args.pon, centromeres, args.centromere_extension,
-                                          *args.pon_quantiles)
+                                          *args.pon_quantiles, pon_sex=args.pon_sex)
     if args.germline_vcf:
         sites = sites_from_vcf(args.germline_vcf, args.phased_vcf, args.normal_sample, args.sample, centromeres, args)
     else:
         sites = baf_sites(args.baf_sites, centromeres, args)
-    arms = make_bins(depth, sites, centromeres, args)
-    if not arms or not any(len(v[0]) for v in sites.values()):
+    sex, ratio = decide_sex(sites, depth, args)
+    if sex == 'unknown':
+        print('WARNING: %s: sex not clear (X / autosome het-site ratio %.3f, X depth %.2f copies): X and Y left out; '
+              'set --sex' % (args.sample, ratio, x_depth_ratio(depth)), file=sys.stderr)
+    arms = make_bins(depth, sites, centromeres, args, ploidy_of(sex))
+    if not any(a['chrom'] in AUTOSOMES for a in arms) or not any(len(sites[c][0]) for c in AUTOSOMES if c in sites):
         sys.exit('ptato_cnv: no usable depth bins or BAF sites')
     metrics = call_cell(arms, args)
+    metrics.update(sex_metrics(arms, sex, ratio))
     status, reason = qc_status(metrics, args)
     rows = segments(arms, args.sample, prefix, args)
 
@@ -790,8 +940,8 @@ def main(argv=None):
     if not args.no_plot:
         plot(args.out + '.cnv.pdf', arms, filtered, args.sample, status, args.min_report_mb,
              centromere_lines(centromeres, args.centromere_extension))
-    print('%s: %s, %d segments (loss %.0f Mb, cnLOH %.0f Mb, gain %.0f Mb)'
-          % (args.sample, status, len(rows), mb['loss'], mb['cnLOH'], mb['gain']))
+    print('%s: %s, sex %s (X het ratio %.2f), %d segments (loss %.0f Mb, cnLOH %.0f Mb, gain %.0f Mb)'
+          % (args.sample, status, sex, ratio, len(rows), mb['loss'], mb['cnLOH'], mb['gain']))
 
 
 if __name__ == '__main__':

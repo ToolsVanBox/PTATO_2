@@ -23,8 +23,11 @@ level). --drivers (e.g. the OncoKB cancer gene list) and --genes label the loci;
 (--amp-targets) come first; plot labels use genes wholly inside the locus, the table lists all (partial marked).
 Not validated against another method.
 
-Noise (reported only, does not change which calls are used): cov_sd = s.d. of the 100 kb depth (before re-centring,
-1 = two copies) outside the long regions; baf_sd = s.d. of the BAF deviation of balanced bins; gene_density_rho = mean
+Sex chromosomes: as called per cell (ptato_cnv.py --sex; column sex of cnv_qc.tsv). On male X / Y the expected level
+is 1 copy (karyogram dotted line, focal amplification baseline). A warning is printed when the cells disagree on sex.
+
+Noise (reported only, does not change which calls are used; autosomes only): cov_sd = s.d. of the 100 kb depth (before
+re-centring, 1 = two copies) outside the long regions; baf_sd = s.d. of the BAF deviation of balanced bins; gene_density_rho = mean
 per-chromosome rank correlation of smoothed depth and gene count. noise_class from cov_sd: the cut for Fail is the 90th
 percentile of cov_sd and that for Intermediate the 70th, each held within a fixed range. Cells of other batches can be
 added to the percentiles with --qc-reference (their cnv_qc.tsv files).
@@ -162,7 +165,8 @@ def load_bins(path):
                     'end': num('end').astype(np.int64), 'depth': num('depth_cn'), 'baf': num('baf_dev'),
                     'loh': np.array([r['loh_state'] == 'LOH' for r in v]),
                     'vaf': site_matrix([r.get('baf_values', 'NA') for r in v]),
-                    'hap': np.array([np.nan if r.get('hap_baf', 'NA') == 'NA' else float(r['hap_baf']) for r in v])})
+                    'hap': np.array([np.nan if r.get('hap_baf', 'NA') == 'NA' else float(r['hap_baf']) for r in v]),
+                    'ploidy': int(v[0].get('ploidy') or 2)})
     return out
 
 
@@ -307,13 +311,13 @@ def read_amp_genes(path):
     return genes
 
 
-def local_level(depth, half=50):
-    """Per bin: median depth of the surrounding +/- half bins, at least 2 copies."""
-    out = np.full(len(depth), 2.0)
+def local_level(depth, half=50, floor=2.0):
+    """Per bin: median depth of the surrounding +/- half bins, at least floor copies (the expected copy number)."""
+    out = np.full(len(depth), float(floor))
     for i in range(len(depth)):
         w = depth[max(0, i - half):i + half + 1]
         if np.isfinite(w).any():
-            out[i] = max(2.0, np.nanmedian(w))
+            out[i] = max(float(floor), np.nanmedian(w))
     return out
 
 
@@ -324,12 +328,12 @@ def focal_loci(cells, seed, min_bp):
         if c['status'] != 'PASS':
             continue
         for a in c['arms']:
-            high = np.nonzero(np.nan_to_num(a['depth']) >= local_level(a['depth']) + seed)[0]
+            high = np.nonzero(np.nan_to_num(a['depth']) >= local_level(a['depth'], floor=a['ploidy']) + seed)[0]
             for run in np.split(high, np.nonzero(np.diff(high) > 1)[0] + 1):
                 if len(run) and a['end'][run[-1]] - a['start'][run[0]] + 1 >= min_bp:
                     found.append((a['chrom'], int(a['start'][run[0]]), int(a['end'][run[-1]])))
     loci = []
-    for chrom, s, e in sorted(found, key=lambda x: (cnv.AUTOSOMES.index(x[0]), x[1])):
+    for chrom, s, e in sorted(found, key=lambda x: (cnv.CHROMOSOMES.index(x[0]), x[1])):
         if loci and loci[-1][0] == chrom and s <= loci[-1][2] + 200000:
             loci[-1][2] = max(loci[-1][2], e)
         else:
@@ -339,17 +343,18 @@ def focal_loci(cells, seed, min_bp):
 
 def score_locus(arms, chrom, start, end, flank=5000000):
     """(median copy number in the locus, local level from the flanks) of one cell; None without data."""
-    inside, around = [], []
+    inside, around, floor = [], [], 2.0
     for a in arms:
         if a['chrom'] != chrom:
             continue
+        floor = float(a['ploidy'])
         hit = (a['end'] >= start) & (a['start'] <= end)
         near = ~hit & (a['end'] >= start - flank) & (a['start'] <= end + flank)
         inside += list(a['depth'][hit & np.isfinite(a['depth'])])
         around += list(a['depth'][near & np.isfinite(a['depth'])])
     if not inside:
         return None
-    return float(np.median(inside)), max(2.0, float(np.median(around))) if around else 2.0
+    return float(np.median(inside)), max(floor, float(np.median(around))) if around else floor
 
 
 def label_genes(genes, drivers, targets, chrom, start, end):
@@ -422,9 +427,10 @@ def gene_density_rho(arms, genes):
 
 
 def metrics(c, genes):
-    """Noise metrics and the share of the genome in each class of region."""
+    """Noise metrics (autosomes, so cells of either sex compare) and the share of the genome in each class of region
+    (all chromosomes called)."""
     ok = c['status'] == 'PASS'
-    depth, baf, kinds = [], [], []
+    depth, baf, kinds, auto = [], [], [], []
     for a in c['arms']:
         mid = (a['start'] + a['end']) // 2
         kind = np.full(len(mid), '', dtype=object)
@@ -432,15 +438,17 @@ def metrics(c, genes):
             if cnv.bare(r['chrom']) == a['chrom']:
                 kind[(mid >= int(r['start'])) & (mid <= int(r['end']))] = r['event']
         depth.append(a['depth'])
-        baf.append(a['baf'][~a['loh']])
+        if a['chrom'] in cnv.AUTOSOMES:
+            baf.append(a['baf'][~a['loh']])
+        auto.append(np.full(len(mid), a['chrom'] in cnv.AUTOSOMES))
         kinds.append(kind)
-    depth, baf, kinds = np.concatenate(depth), np.concatenate(baf), np.concatenate(kinds)
+    depth, baf, kinds, auto = np.concatenate(depth), np.concatenate(baf), np.concatenate(kinds), np.concatenate(auto)
     covered = np.isfinite(depth)
-    use = covered & (kinds == '') if ok else covered      # the regions of a failed cell are not its own result
+    use = covered & auto & ((kinds == '') if ok else True)  # the regions of a failed cell are not its own result
     rescale = float(c['info']['depth_rescale'])
     out = {'cov_sd': '%.3f' % np.std(depth[use] * rescale / 2) if use.sum() > 1 else 'NA',
            'baf_sd': '%.3f' % np.nanstd(baf) if np.isfinite(baf).sum() > 1 else 'NA'}
-    rho = gene_density_rho(c['arms'], genes) if genes else None
+    rho = gene_density_rho([a for a in c['arms'] if a['chrom'] in cnv.AUTOSOMES], genes) if genes else None
     out['gene_density_rho'] = 'NA' if rho is None else '%.2f' % rho
     for event in cnv.CLASS_NAMES:
         out['pct_' + event] = '%.1f' % (100 * np.mean(kinds[covered] == event)) if ok else 'NA'
@@ -472,7 +480,7 @@ def header_metrics(c):
 
 # chromosomes per row of a karyogram page (rows of similar total length)
 KARYOGRAM_ROWS = [['1', '2', '3'], ['4', '5', '6', '7'], ['8', '9', '10', '11', '12', '13'],
-                  ['14', '15', '16', '17', '18', '19', '20', '21', '22']]
+                  ['14', '15', '16', '17', '18', '19', '20', '21', '22'], ['X', 'Y']]
 POINT_COLOURS = {'normal': '#6e6e6e', 'loss': '#2166ac', 'cnLOH': '#e69f00', 'gain': '#d6301d'}
 POINT_GREYS = {'normal': '#c4c4c4', 'loss': '#4d4d4d', 'cnLOH': '#808080', 'gain': '#000000'}
 CN_CEILING = 4.6        # single bins above this are drawn as triangles at the top (not a call)
@@ -533,7 +541,8 @@ def karyograms(path, cells, min_report_mb, lines=None):
                             s = m[row_of]
                             low.plot(position[s] / 1e6, vaf[s], '.', ms=2.8 if cnv.is_phased(c['arms']) else 1.4, mew=0,
                                      color=colour)
-                    top.axhline(2, color='#000000', lw=0.5, ls=':')
+                    expected = max([a['ploidy'] for a in c['arms'] if a['chrom'] == chrom] or [2])
+                    top.axhline(expected, color='#000000', lw=0.5, ls=':')
                     for x in (lines or {}).get(chrom, []):
                         for ax in (top, low):
                             ax.axvline(x / 1e6, color='#555555', lw=0.7, ls=(0, (3, 2)))
@@ -620,6 +629,10 @@ def main(argv=None):
                       'stem': stem,
                       'all': read_tsv(stem + ('.cnv.tsv' if ok else '.cnv.lowconfidence.tsv'))})
 
+    sexes = sorted({c['info'].get('sex', 'none') for c in cells})
+    if len(sexes) > 1:
+        print('WARNING: the cells of %s disagree on sex (%s): see column sex of the QC table'
+              % (args.out, ', '.join(sexes)), file=sys.stderr)
     for c in cells:
         if c['status'] == 'PASS':
             c['table'] = [dict(r, source='cell') for r in c['all']]

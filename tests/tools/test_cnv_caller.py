@@ -264,6 +264,116 @@ class CnvCallerTest(unittest.TestCase):
         self.assertGreater(covered(filtered, '1', 42_000_001, 45_000_000, 'loss'), 0.9)   # small loss inside LOH stays
 
 
+X_LENGTH, Y_LENGTH = 156_040_895, 57_227_415          # GRCh38; X and Y are simulated full length (PARs, density)
+
+
+def simulate_sex(folder, sex, events=(), x_site_share=1.0, seed=3):
+    """Autosomes 1 and 2 as in simulate(), plus X (and Y for a male) in the v1 depth format, which has X / Y already
+    corrected for the male panel (value = copies / 2). events: [(chrom, start, end, copy number, loh)] on X / Y.
+    Het sites on X: as dense as on the autosomes times x_site_share in a female (2 copies), none in a male."""
+    depth, sites, cen = simulate(folder, [], seed=seed)
+    rng = np.random.default_rng(seed)
+    expected = {'X': 2 if sex == 'female' else 1, 'Y': 0 if sex == 'female' else 1}
+    with open(depth, 'a') as fd, open(sites, 'a') as fs:
+        for c, length in (('X', X_LENGTH), ('Y', Y_LENGTH)):
+            if not expected[c]:
+                continue
+            pos = np.arange(1, length, 1000)
+            cn, loh = np.full(len(pos), float(expected[c])), np.zeros(len(pos), bool)
+            for e in events:
+                if e[0] == c:
+                    inside = (pos >= e[1]) & (pos <= e[2])
+                    cn[inside], loh[inside] = e[3], e[4]
+            wave = np.repeat(rng.normal(0, 0.2, length // 100000 + 1), 100)[:len(pos)]
+            value = np.clip(cn + wave + rng.normal(0, 0.4, len(pos)), 0, None) / 2
+            fd.write(''.join('%s\t%d\t%.4f\tPASS\n' % (c, p, v) for p, v in zip(pos, value)))
+            if expected[c] == 2:
+                spos = np.sort(rng.choice(length, int(length // 2000 * x_site_share), replace=False)) + 1
+                for p in spos:
+                    n = int(rng.integers(15, 40))
+                    lost = any(e[0] == c and e[1] <= p <= e[2] and e[4] for e in events)
+                    alt = (n if rng.random() < 0.5 else 0) if lost else int(rng.binomial(n, 0.5))
+                    fs.write('%s\t%d\t15\t15\t%d\t%d\n' % (c, p, n - alt, alt))
+    with open(cen, 'a') as f:
+        f.write('0\tchrX\t58100000\t61000000\tx\n0\tchrY\t10300000\t10600000\tx\n')
+    return depth, sites, cen
+
+
+class SexChromosomeTest(unittest.TestCase):
+    def call(self, sex, events=(), extra=(), **kw):
+        with tempfile.TemporaryDirectory() as d:
+            table, qc = run(d, *simulate_sex(d, sex, events, **kw), extra=extra)
+            bins = read(os.path.join(d, 'cell.cnv.bins.tsv'))
+        return table, qc, bins
+
+    def test_female_x_is_called_like_an_autosome(self):
+        table, qc, bins = self.call('female', [('X', 70_000_001, 100_000_000, 1, True)])
+        self.assertEqual(qc['sex'], 'female')
+        self.assertGreater(float(qc['x_het_ratio']), 0.8)
+        self.assertGreater(covered(table, 'X', 70_000_001, 100_000_000, 'loss'), 0.95)
+        self.assertEqual({r['chrom'] for r in table}, {'X'})
+        self.assertNotIn('Y', {r['chrom'] for r in bins})
+        self.assertFalse([r for r in bins if r['chrom'] == 'X' and int(r['start']) < 2_781_479 - 100_000])  # PAR1 out
+
+    def test_male_x_and_y_have_one_copy_and_are_called_from_depth(self):
+        table, qc, bins = self.call('male')
+        self.assertEqual((qc['sex'], mb(table)), ('male', 0))
+        self.assertAlmostEqual(float(qc['x_depth_cn']), 1.0, delta=0.15)
+        self.assertEqual({r['ploidy'] for r in bins if r['chrom'] in ('X', 'Y')}, {'1'})
+        self.assertEqual({r['loh_state'] for r in bins if r['chrom'] in ('X', 'Y')}, {'haploid'})
+        events = [('Y', 1, Y_LENGTH, 0, False), ('X', 70_000_001, 100_000_000, 2, False)]   # loss of Y, X duplication
+        table, qc, _ = self.call('male', events)
+        self.assertGreater(covered(table, 'Y', 12_000_001, 26_000_000, 'loss'), 0.95)
+        self.assertGreater(covered(table, 'X', 70_000_001, 100_000_000, 'gain'), 0.95)
+        self.assertEqual({(r['copy_number'], r['loh']) for r in table}, {('0', 'yes'), ('2', 'yes')})
+        self.assertLess(mb(table), Y_LENGTH / 1e6 + 32)
+
+    def test_unclear_or_missing_x_leaves_x_and_y_out(self):
+        _, qc, bins = self.call('female', x_site_share=0.25)                   # het-site ratio between the limits
+        self.assertEqual(qc['sex'], 'unknown')
+        self.assertFalse([r for r in bins if r['chrom'] in ('X', 'Y')])
+        with tempfile.TemporaryDirectory() as d:                               # autosomes only: no sex guessed
+            _, qc = run(d, *simulate(d, []))
+        self.assertEqual(qc['sex'], 'unknown')
+
+    def test_sex_can_be_set_and_none_keeps_the_autosomes_unchanged(self):
+        events = [('X', 70_000_001, 100_000_000, 1, True)]
+        with tempfile.TemporaryDirectory() as d:
+            files = simulate_sex(d, 'female', events)
+            auto, _ = run(d, *files)
+            none, qc = run(d, *files, extra=('--sex', 'none'))
+            self.assertEqual(qc['sex'], 'none')
+            self.assertEqual(none, [r for r in auto if r['chrom'] not in ('X', 'Y')])
+            forced, qc = run(d, *simulate_sex(d, 'female', events, x_site_share=0.25), extra=('--sex', 'female'))
+        self.assertEqual(qc['sex'], 'female')
+        self.assertGreater(covered(forced, 'X', 70_000_001, 100_000_000, 'loss'), 0.9)
+
+    def test_batch_draws_and_counts_x_and_y(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, 'out')
+            os.makedirs(out)
+            for seed, (name, sex, events) in enumerate([('F', 'female', [('X', 70_000_001, 100_000_000, 1, True)]),
+                                                        ('M', 'male', [('Y', 1, Y_LENGTH, 0, False)])]):
+                sub = os.path.join(d, name)
+                os.makedirs(sub)
+                depth, sites, cen = simulate_sex(sub, sex, events, seed=seed)
+                subprocess.run([sys.executable, SCRIPT, '--sample', name, '--out', os.path.join(out, name), '--depth',
+                                depth, '--baf-sites', sites, '--centromeres', cen, '--no-plot'], check=True,
+                               capture_output=True)
+            prefix = os.path.join(d, 'batch')
+            p = subprocess.run([sys.executable, SCRIPT.replace('ptato_cnv.py', 'ptato_cnv_batch.py'), '--dir', out,
+                                '--out', prefix, '--centromeres', cen], capture_output=True, text=True)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn('disagree on sex', p.stderr)
+            rows = read(prefix + '.cnv_regions.filtered.tsv')
+            self.assertEqual({(r['sample'], r['chrom'], r['event']) for r in rows},
+                             {('F', 'X', 'loss'), ('M', 'Y', 'loss')})
+            qc = {r['sample']: r for r in read(prefix + '.cnv_qc.tsv')}
+            self.assertEqual((qc['F']['sex'], qc['M']['sex']), ('female', 'male'))
+            with open(prefix + '.cnv_karyograms.pdf', 'rb') as f:
+                self.assertEqual(f.read(4), b'%PDF')
+
+
 class BatchTest(unittest.TestCase):
     def test_failed_cell_keeps_only_regions_supported_by_passing_cells(self):
         shared = ('1', 33_000_001, 55_000_000, 2, True)

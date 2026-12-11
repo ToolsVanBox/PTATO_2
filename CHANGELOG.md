@@ -9,6 +9,33 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### SMuRF 5.0.0 (2026-12-11)
+- `containers.smurf` = `smurf:5.0.0`: the code of 5.0.0-rc2 with the version set to v5.0.0 (VCF header
+  `##SMuRFVersion=v5.0.0`). **Needs the `smurf:5.0.0` image** (HPC and Artifact Registry).
+- Results: unchanged from 5.0.0-rc2.
+
+### CNV calls on X and Y (ptato_cnv 0.3.0, 2026-12-11)
+- X and Y were left out of the CNV calls (the model assumed two copies, the PTA panel of normals is male). Now per
+  donor, new parameter `cnv_sex` (default `auto`; `female` / `male` set it; `none` = autosomes only, as before):
+  - sex from the normal: het sites per Mb on X outside the PARs relative to the autosomes (female >= 0.3, about 0.6
+    seen; male <= 0.1 and the cell's X depth below 1.5 copies). Anything else, or no X data: unknown, X / Y left out with
+    a warning. Column `sex` (and `x_het_ratio`, `x_depth_cn`, `y_depth_cn`, `sexchrom_*_mb`) in the QC tables.
+  - female: X modelled like an autosome (depth and BAF, cnLOH possible); Y left out. X is not phased (SHAPEIT runs on
+    the autosomes), so X uses the unphased BAF.
+  - male: X and Y depth only, one copy expected; runs of 0 copies are losses (e.g. loss of Y), of 2 or more gains, at
+    least 5 Mb (`--min-haploid-mb`). No cnLOH can be seen. Rows have `loh = yes` (one haplotype), so Dioscuri marks
+    the candidates there (DSR); normal male X / Y gives no rows, as before.
+  - The pseudo-autosomal regions are left out. The panel's X / Y counts are doubled (male panel), as v1's `/2`.
+- Levels, noise and cell QC still come from the autosomes only; the batch noise metrics too. The share of genome altered
+  (`pct_*`) now includes X / Y. Karyograms have a row for X and Y (dotted line at the expected copy number); focal
+  amplifications on male X / Y use one copy as baseline.
+- Results: autosomal calls unchanged (checked on the 14 v1 cells of the 12-cell batch's donor, v1 depth + BAF input,
+  and two of them from COBALT + panel: identical autosomal tables, filtered tables, focal loci and noise metrics). All 14
+  cells get the same sex, consistent with their X depth; their X calls are short (none >= 10 Mb). The other sex was
+  checked on synthetic cells only (no false calls; loss of Y and a 30 Mb X gain found): **needs a batch of a donor of
+  the other sex before trusting those X / Y calls**. 5 new synthetic tests (`tests/tools/test_cnv_caller.py`, 25 pass);
+  stub run 102 tasks.
+
 ### Dioscuri 1.1.1: bug fixes (2026-12-10)
 - Image and module switched from 1.1.0 to 1.1.1 (single-number AD, CNV-table checks, multi-allelic somatic records,
   low-quality inserted bases and adjacent insertion + deletion, warning for signatures without a reference). Details:

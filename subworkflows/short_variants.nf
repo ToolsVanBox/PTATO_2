@@ -296,6 +296,9 @@ workflow ShortVariants {
         ch_cnv_table = channel.value( cnv_file ?: [] )
         ch_cnv_files = channel.empty()      // [ donor_id, file ] of the CNV stage, for the PostQC report
         if ( params.run.CNV.toString().toBoolean() ) {
+            if ( !( params.cnv_sex in [ 'auto', 'female', 'male', 'none' ] ) ) {
+                error "cnv_sex must be auto, female, male or none (got '${params.cnv_sex}')"
+            }
             def cnv_pon = file( params.cobalt.pon, checkIfExists: true )
             def cnv_centromeres = file( params.cnv.centromeres, checkIfExists: true )
             def cnv_genes = file( params.cnv.genes, checkIfExists: true )
