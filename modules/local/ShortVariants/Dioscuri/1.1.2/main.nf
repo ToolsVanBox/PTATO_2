@@ -5,7 +5,7 @@
 //                              params.dioscuri_phased_qc); an empty list = not used
 //   fasta / fai:               reference for the 96-channel profiles in the QC report
 //   signatures:                reference 96-channel signatures for the QC report ([] = none; then the signature check
-//                              (thresholds.ini [Signatures] + params.signature_set, [Dioscuri] signature_floor) is left out)
+//                              (thresholds.ini [Signatures]: params.signature_set and its <set>_floor) is left out)
 //   cnv_table:                 copy-number / LOH regions per cell (params.dioscuri_cnv_table; [] = none): candidates in
 //                              these regions are left out of the artefact-model fit and get FORMAT/DSR
 //   normal_ids:                the normal sample(s) of the batch; with params.dioscuri_ghet_from_normal the gHets are

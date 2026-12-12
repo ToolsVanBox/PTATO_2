@@ -17,6 +17,9 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 - New `publish_cobalt` (default `false`): COBALT's files (read-count ratios, ~110 MB a cell, 1.1 GB for 10 cells) are
   no longer copied to cnv/<cell>/; the CNV caller reads them inside the run. Published with `publish_cobalt = true`
   or `publish_intermediate = true` (needed to re-run bin/ptato_cnv.py outside the pipeline).
+- Signature floor per tissue: `[Signatures] blood_floor` / `brain_floor` (both 0.04), picked with `signature_set`
+  (a set without one, or a list: no floor line); replaces `[Dioscuri] signature_floor` (still read from an older
+  thresholds file). brain provisional, from PFLG batch 01 (shared candidates, brain set: 0.039 pooled).
 - `[Dioscuri] signature_floor` 0.17 -> 0.04: re-measured with the new blood set on PQD6 (all candidate SNVs shared
   within the related lineage, 8 cells, Dioscuri's refit: 0.043 pooled, 0.03-0.06 per cell; the old set gives 0.11).
 - tools/compare_outputs.py skips a work/ folder inside the out_dir.
