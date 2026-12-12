@@ -21,7 +21,12 @@ Focal amplifications (not in the region tables): in each passing cell, runs of a
 are merged into loci; every cell is then scored at every locus (amplified: median --focal-keep copies above the local
 level). --drivers (e.g. the OncoKB cancer gene list) and --genes label the loci; established amplification targets
 (--amp-targets) come first; plot labels use genes wholly inside the locus, the table lists all (partial marked).
-Not validated against another method.
+A cell's amplification is confirmed (column call; since 2026-12-12) when at least --focal-min-cells passing cells are
+amplified at the locus (call = recurrent), or, in fewer cells, when the locus overlaps an amplification target and
+the cell is --focal-target-keep copies above the local level (call = target: extrachromosomal amplifications of e.g.
+PDGFRA or MYCN can differ between cells). Other amplified cells get call = unconfirmed: kept in cnv_focal.tsv, but
+left out of the QC column focal_amplifications, the plots and the log (in single cells, most such loci are PTA
+amplification noise or segmental duplications). Not validated against another method.
 
 Sex chromosomes: as called per cell (ptato_cnv.py --sex; column sex of cnv_qc.tsv). On male X / Y the expected level
 is 1 copy (karyogram dotted line, focal amplification baseline). A warning is printed when the cells disagree on sex.
@@ -367,8 +372,10 @@ def label_genes(genes, drivers, targets, chrom, start, end):
     return list(dict.fromkeys(first)), list(dict.fromkeys(onco)), len({n for _, _, n in here})
 
 
-def focal_table(cells, genes, drivers, targets, seed, keep, min_bp):
-    """Loci with labels, and one table row per locus and cell. Sets c['focal'] = loci amplified in the cell."""
+def focal_table(cells, genes, drivers, targets, seed, keep, min_bp, min_cells=2, target_keep=3.0):
+    """Confirmed loci with labels, and one table row per locus and cell (all loci). Sets c['focal'] = confirmed
+    loci of the cell (see the module notes: recurrent in min_cells passing cells, or an amplification target at
+    target_keep copies above the local level)."""
     rows, loci = [], []
     for c in cells:
         c['focal'] = []
@@ -377,20 +384,31 @@ def focal_table(cells, genes, drivers, targets, seed, keep, min_bp):
         names = [n for n in first + onco if not n.endswith('(partial)')][:3]     # plots: genes wholly inside
         locus = {'locus': 'FA%d' % number, 'chrom': chrom, 'start': start, 'end': end,
                  'label': ', '.join(names) or 'chr%s: %.0f Mb' % (chrom, start / 1e6)}
-        mine = []
+        mine, scores = [], []
         for c in cells:
             score = score_locus(c['arms'], chrom, start, end)
             amplified = bool(score) and score[0] >= score[1] + keep
-            if amplified:
-                c['focal'].append(locus)
+            scores.append(score)
             mine.append({'locus': locus['locus'], 'chrom': chrom, 'start': start, 'end': end, 'sample': c['sample'],
                          'qc_status': c['status'], 'median_cn': '%.2f' % score[0] if score else 'NA',
                          'local_level': '%.2f' % score[1] if score else 'NA', 'amplified': 'yes' if amplified else 'no',
                          'amp_targets': ';'.join(first) or 'NA', 'oncogenes': ';'.join(onco) or 'NA',
                          'n_genes': n_genes if genes else 'NA'})
         count = sum(r['amplified'] == 'yes' and r['qc_status'] == 'PASS' for r in mine)
+        for c, row, score in zip(cells, mine, scores):
+            if row['amplified'] != 'yes':
+                row['call'] = 'no'
+            elif count >= min_cells:
+                row['call'] = 'recurrent'
+            elif first and score[0] >= score[1] + target_keep:
+                row['call'] = 'target'
+            else:
+                row['call'] = 'unconfirmed'
+            if row['call'] in ('recurrent', 'target'):
+                c['focal'].append(locus)
         rows += [dict(r, passing_cells_amplified=count) for r in mine]
-        loci.append(locus)
+        if any(r['call'] in ('recurrent', 'target') for r in mine):
+            loci.append(locus)
     return loci, rows
 
 
@@ -608,6 +626,10 @@ def main(argv=None):
     ap.add_argument('--focal-seed', type=float, default=1.5, help='copies above the local level to find a locus')
     ap.add_argument('--focal-keep', type=float, default=1.0, help='copies above the local level to score a cell')
     ap.add_argument('--focal-min-kb', type=float, default=500.0)
+    ap.add_argument('--focal-min-cells', type=int, default=2,
+                    help='passing cells amplified at a locus to confirm it (fewer: only amplification targets)')
+    ap.add_argument('--focal-target-keep', type=float, default=3.0,
+                    help='copies above the local level to confirm an amplification target in fewer cells')
     ap.add_argument('--qc-reference', nargs='*', default=[], help='cnv_qc.tsv files of other batches')
     ap.add_argument('--noise-quantiles', type=float, nargs=2, default=[0.7, 0.9])
     ap.add_argument('--noise-int-range', type=float, nargs=2, default=[0.25, 0.40])
@@ -663,14 +685,14 @@ def main(argv=None):
                                   reference, args.noise_quantiles, args.noise_int_range, args.noise_fail_range)
     targets = read_amp_genes(args.amp_genes) if args.amp_genes else set(args.amp_targets.split())
     loci, focal = focal_table(cells, genes, drivers, targets, args.focal_seed, args.focal_keep,
-                              args.focal_min_kb * 1e3)
+                              args.focal_min_kb * 1e3, args.focal_min_cells, args.focal_target_keep)
     for c, name in zip(cells, classes):
         c['info']['noise_class'] = name
         c['info']['focal_amplifications'] = ';'.join(x['locus'] for x in c['focal']) or 'none'
     write_tsv(args.out + '.cnv_qc.tsv', [c['info'] for c in cells], list(cells[0]['info']))
     write_tsv(args.out + '.cnv_focal.tsv', focal,
               ['locus', 'chrom', 'start', 'end', 'sample', 'qc_status', 'median_cn', 'local_level', 'amplified',
-               'passing_cells_amplified', 'amp_targets', 'oncogenes', 'n_genes'])
+               'call', 'passing_cells_amplified', 'amp_targets', 'oncogenes', 'n_genes'])
     lines = cnv.centromere_lines(cnv.read_centromeres(args.centromeres), args.centromere_extension) \
         if args.centromeres else None
     if not args.no_plot:
@@ -683,7 +705,10 @@ def main(argv=None):
     if cuts:
         print('noise class: Intermediate above cov_sd %.3f, Fail above %.3f (%d cells in the percentiles)'
               % (cuts[0], cuts[1], len(cells) + len(reference)))
-    print('%d focal amplification loci: %s' % (len(loci), '; '.join(
+    n_unconfirmed = len({r['locus'] for r in focal}) - len(loci)
+    print('%d unconfirmed focal amplification loci (fewer than %d cells, no amplification target; in cnv_focal.tsv '
+          'only, call = unconfirmed)' % (n_unconfirmed, args.focal_min_cells))
+    print('%d confirmed focal amplification loci: %s' % (len(loci), '; '.join(
         '%s chr%s:%.1f-%.1f %s' % (x['locus'], x['chrom'], x['start'] / 1e6, x['end'] / 1e6, x['label']) for x in loci)
         or 'none'))
     print('%d cells (%d failing CNV QC), %d regions, %d in the filtered table (%d as recurrent)'

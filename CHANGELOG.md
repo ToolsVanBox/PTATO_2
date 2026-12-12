@@ -9,6 +9,41 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### Generalising beyond blood: CNV sex, focal amplifications, signature sets (2026-12-12)
+Found in the first non-blood batch (PFLG, DMG brain cells: 9 tumour cells + 1 non-tumour).
+- **CNV sex from the normal** (`bin/ptato_cnv.py` 0.3.1). The sex comes from the normal's X het-site density alone
+  (normal filters only, not the cell's coverage), so all cells of a donor get the same sex. The cell's X depth no
+  longer plays a part: before, a male cell with a gained X (PFLG GL56, X at 1.9 copies) became `unknown` and its X / Y
+  were left out. Now male, with the X gain called (136 Mb). `unknown` remains for a ratio between the limits, too few
+  sites, no X depth, or fewer than 100 X records in the site input (an autosome-only input).
+- **Focal amplifications need confirmation** (`bin/ptato_cnv_batch.py`; new column `call` in `cnv_focal.tsv`): at
+  least `--focal-min-cells` (2) passing cells, or in fewer cells an amplification target at `--focal-target-keep`
+  (3) copies above the local level (extrachromosomal amplifications such as PDGFRA / MYCN can differ between cells).
+  Others are `unconfirmed`: kept in `cnv_focal.tsv` but not in the QC column, plots or log. PFLG: all 5 calls (single
+  cells, no target, one in the GTF2I segmental duplication) become unconfirmed.
+- **Signature sets per tissue** (`params.signature_set` = `blood` (default) / `brain` / `generic`, or a list;
+  `thresholds.ini [Signatures]`, replaces `[Dioscuri] signature_check`). Used by the Dioscuri QC signature check and
+  the PostQC refit; report only, no call changes. Sets with input from a DMG colleague, checked on pooled shared,
+  private and not-PASS spectra of PQD6 and PFLG:
+  blood = SBS1, SBSblood, SBS5, SBS40, SBS19, SBS18, SBS9, SBS17a/b, SBS86, SBS87 (PQD6: shared SNVs 2% artefact share,
+  8% with the old set; private / not-PASS unchanged); brain = SBS1, SBS5, SBS8, SBS18, SBS39, SBS40,
+  Temozolomide_Kucab; generic = SBS1, SBS5, SBS40, SBS18. SBS37 out of all sets; SBS11 (cosine 0.80 to the PTA
+  signature) and SBS2 / SBS13 (5% of the PQD6 artefact profile) only by list. Invalid names stop the run at the start.
+- **Temozolomide signature** (`Temozolomide_Kucab`): Kucab et al. 2019 (Cell), human iPSCs, sample MSM0.11 at 200 uM,
+  from the authors' repository (xqzou/Cell_MutagenSig; local copy ~/PTATO/resources/signatures); rebuilt from the
+  subclone counts minus 35 control subclones (cosine 0.999), second sample MSM0.75 cosine 0.97. 85% T>C, unlike SBS11.
+  PFLG (DMG, treated): it explains 52% of the private PASS SNVs; their refit cosine goes from 0.64 to 0.98, and the T>C
+  that was counted as artefact (or taken by SBS5 / SBS54) is treatment. Per-cell fits 0.91-0.99; private artefact
+  share 11-38%, shared 0-6%.
+- **Signatures file in the pipeline**: `assets/signatures/ptato_signatures.tsv` (the Dioscuri file + COSMIC v3.2 GRCh38
+  SBS2, SBS8, SBS11, SBS13, SBS19, SBS39, SBS40, SBS54, SBS57 + Temozolomide_Kucab; the existing columns checked equal
+  to COSMIC v3.2) is the default `dioscuri_signatures`: no resource upload needed.
+- **PostQC** (`bin/ptato_postqc.py` 0.2.0): candidate artefact signatures SBS54 / SBS57 (`[Signatures]
+  extra_artefacts`) added to the artefact signature in turn: combined share in the shared / private table and
+  `artefact_share_all_with_*` columns. Refit cosine per share (`artefact_fit_cosine_*`); shares with a cosine below 0.9
+  are hatched and listed. PFLG with the brain set: no hatched shares; SBS54 / SBS57 add 0-3%.
+- Tests: male cell with a gained X; focal call in one cell with / without a target; extra artefact signatures.
+
 ### Germline het selection in one bcftools pass, inside the annotation step (2026-12-12)
 - **`bin/germline_hets.sh`** selects the germline het SNVs (biallelic SNVs; known population SNP het in the normal, or
   normal VAF > 0.3, het in the normal and a variant genotype in all samples but one) in one `bcftools view`, bgzipped

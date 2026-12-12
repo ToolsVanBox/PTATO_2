@@ -45,9 +45,9 @@ def related_check():
     for name, calls in cells.items():
         vcf('rel/%s.snvs.ptato.annotated.vcf' % name, [name], calls)
     with open('sig.tsv', 'w') as f:
-        f.write('channel\tPTA_x\tSBSa\tPTA_y\n')
+        f.write('channel\tPTA_x\tSBSa\tPTA_y\tART2\n')
         for t in pq.SBS96:
-            f.write('%s\t%d\t%d\t%d\n' % (t, t == ct, t == tg, t == ct))
+            f.write('%s\t%d\t%d\t%d\t%d\n' % (t, t == ct, t == tg, t == ct, t == tg))
     loaded = pq.load_cells('rel')
     th = pq.read_thresholds(os.path.join(ROOT, 'assets', 'thresholds.ini'))
     groups, share, count = pq.relatedness(loaded, th)
@@ -62,6 +62,15 @@ def related_check():
     r1, u = rows['R1'], rows['U']
     assert r1['related_group'] == '1' and float(r1['artefact_share_shared']) < 0.01 and float(r1['artefact_share_private']) > 0.99, r1
     assert u['related_group'] == '' and u['artefact_share_private'] == 'nan' and float(u['artefact_share_all']) > 0.9, u
+    assert not [k for k in r1 if k.startswith('artefact_share_all_with_')], r1
+    # an extra candidate artefact signature (ART2 = the T>G of the clone): reported with it added, main shares unchanged
+    subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'bin', 'ptato_postqc.py'), '--dir', 'rel', '--run', 'R', '--out',
+                    'R.extra', '--signatures', 'sig.tsv', '--signature-names', 'PTA_x', '--extra-artefacts', 'ART2,NOPE'],
+                   check=True)
+    with open('R.extra.txt') as f:
+        extra = {r['cell']: r for r in csv.DictReader(f, delimiter='\t')}
+    assert float(extra['R1']['artefact_share_all_with_ART2']) > 0.99, extra['R1']
+    assert 'artefact_share_all_with_NOPE' not in extra['R1'], extra['R1']
 
 
 def rescue_check():

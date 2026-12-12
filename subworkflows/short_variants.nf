@@ -307,6 +307,13 @@ workflow ShortVariants {
             .combine( ch_dioscuri_phased, by: 0 )
         // reference signatures for the Dioscuri QC report (optional resource)
         def sig_file = params.dioscuri_signatures ? file(params.dioscuri_signatures) : null
+        // refit set (params.signature_set): checked here, at the start, not when the first Dioscuri task runs
+        def signature_names = params.signature_names.call(params.thresholds_ini)
+        if ( sig_file && sig_file.exists() ) {
+            def columns = sig_file.readLines()[0].tokenize('\t')
+            def missing = signature_names.findAll { n -> !( n in columns ) }
+            if ( missing ) { error "signature_set: ${missing.join(', ')} not in ${sig_file} (columns: ${columns.drop(1).join(', ')})" }
+        }
         if ( sig_file && !sig_file.exists() ) {
             log.warn "Dioscuri QC: signatures file ${params.dioscuri_signatures} not found - the signature pages are skipped"
             sig_file = null

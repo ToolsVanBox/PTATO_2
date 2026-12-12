@@ -270,7 +270,8 @@ X_LENGTH, Y_LENGTH = 156_040_895, 57_227_415          # GRCh38; X and Y are simu
 def simulate_sex(folder, sex, events=(), x_site_share=1.0, seed=3):
     """Autosomes 1 and 2 as in simulate(), plus X (and Y for a male) in the v1 depth format, which has X / Y already
     corrected for the male panel (value = copies / 2). events: [(chrom, start, end, copy number, loh)] on X / Y.
-    Het sites on X: as dense as on the autosomes times x_site_share in a female (2 copies), none in a male."""
+    Het sites on X: as dense as on the autosomes times x_site_share in a female (2 copies), none in a male outside
+    PAR1; PAR1 (two copies in both sexes) has het sites in both, as in real data."""
     depth, sites, cen = simulate(folder, [], seed=seed)
     rng = np.random.default_rng(seed)
     expected = {'X': 2 if sex == 'female' else 1, 'Y': 0 if sex == 'female' else 1}
@@ -287,6 +288,11 @@ def simulate_sex(folder, sex, events=(), x_site_share=1.0, seed=3):
             wave = np.repeat(rng.normal(0, 0.2, length // 100000 + 1), 100)[:len(pos)]
             value = np.clip(cn + wave + rng.normal(0, 0.4, len(pos)), 0, None) / 2
             fd.write(''.join('%s\t%d\t%.4f\tPASS\n' % (c, p, v) for p, v in zip(pos, value)))
+            if c == 'X':                                   # PAR1: left out of the calls, but it is X data in the input
+                for p in np.sort(rng.choice(2_700_000, 1350, replace=False)) + 10_001:
+                    n = int(rng.integers(15, 40))
+                    alt = int(rng.binomial(n, 0.5))
+                    fs.write('%s\t%d\t15\t15\t%d\t%d\n' % (c, p, n - alt, alt))
             if expected[c] == 2:
                 spos = np.sort(rng.choice(length, int(length // 2000 * x_site_share), replace=False)) + 1
                 for p in spos:
@@ -327,6 +333,13 @@ class SexChromosomeTest(unittest.TestCase):
         self.assertGreater(covered(table, 'X', 70_000_001, 100_000_000, 'gain'), 0.95)
         self.assertEqual({(r['copy_number'], r['loh']) for r in table}, {('0', 'yes'), ('2', 'yes')})
         self.assertLess(mb(table), Y_LENGTH / 1e6 + 32)
+
+    def test_male_cell_with_a_gained_x_stays_male(self):
+        # the whole X at two copies (PFLG GL56): the sex comes from the normal, so the gain is called, not hidden
+        table, qc, _ = self.call('male', [('X', 1, X_LENGTH, 2, False)])
+        self.assertEqual(qc['sex'], 'male')
+        self.assertAlmostEqual(float(qc['x_depth_cn']), 2.0, delta=0.25)
+        self.assertGreater(covered(table, 'X', 2_781_480, X_LENGTH - 400_000, 'gain'), 0.9)
 
     def test_unclear_or_missing_x_leaves_x_and_y_out(self):
         _, qc, bins = self.call('female', x_site_share=0.25)                   # het-site ratio between the limits
@@ -459,12 +472,41 @@ class BatchTest(unittest.TestCase):
             rows = read(prefix + '.cnv_focal.tsv')
             self.assertEqual({r['locus'] for r in rows}, {'FA1'})
             self.assertEqual({r['sample'] for r in rows if r['amplified'] == 'yes'}, {'A', 'B'})
+            self.assertEqual({r['call'] for r in rows if r['amplified'] == 'yes'}, {'recurrent'})     # 2 cells
+            self.assertEqual({r['call'] for r in rows if r['amplified'] == 'no'}, {'no'})
             self.assertEqual((rows[0]['chrom'], rows[0]['amp_targets'], rows[0]['oncogenes']), ('1', 'TGT1', 'ONC1'))
             qc = {r['sample']: r for r in read(prefix + '.cnv_qc.tsv')}
             self.assertGreater(float(qc['NOISY']['cov_sd']), float(qc['C']['cov_sd']) + 0.05)
             self.assertEqual((qc['C']['noise_class'], qc['C']['focal_amplifications']), ('Pass', 'none'))
             self.assertNotEqual(qc['NOISY']['noise_class'], 'Pass')
             self.assertNotEqual(qc['C']['gene_density_rho'], 'NA')
+
+    def test_focal_amplification_in_one_cell_needs_a_target(self):
+        focal = ('1', 45_000_001, 46_000_000, 6, False)                    # 1 Mb at 6 copies, cell A only
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, 'out')
+            os.makedirs(out)
+            for seed, (name, events) in enumerate([('A', [focal]), ('B', []), ('C', [])]):
+                sub = os.path.join(d, name)
+                os.makedirs(sub)
+                depth, sites, cen = simulate(sub, events, seed=seed)
+                subprocess.run([sys.executable, SCRIPT, '--sample', name, '--out', os.path.join(out, name),
+                                '--depth', depth, '--baf-sites', sites, '--centromeres', cen, '--no-plot'],
+                               check=True, capture_output=True)
+            genes = os.path.join(d, 'genes.bed')
+            with open(genes, 'w') as f:
+                f.write('1\t45700000\t45800000\tTGT1\n')
+            batch = SCRIPT.replace('ptato_cnv.py', 'ptato_cnv_batch.py')
+            for targets, keep, call in (('OTHER', '3', 'unconfirmed'), ('TGT1', '3', 'target'),
+                                        ('TGT1', '8', 'unconfirmed')):
+                prefix = os.path.join(d, 'batch_%s_%s' % (targets, keep))
+                subprocess.run([sys.executable, batch, '--dir', out, '--out', prefix, '--genes', genes,
+                                '--amp-targets', targets, '--focal-target-keep', keep, '--no-plot'],
+                               check=True, capture_output=True)
+                rows = {r['sample']: r for r in read(prefix + '.cnv_focal.tsv')}
+                qc = {r['sample']: r for r in read(prefix + '.cnv_qc.tsv')}
+                self.assertEqual((rows['A']['amplified'], rows['A']['call'], rows['B']['call']), ('yes', call, 'no'))
+                self.assertEqual(qc['A']['focal_amplifications'], 'FA1' if call == 'target' else 'none')
 
 
 if __name__ == '__main__':

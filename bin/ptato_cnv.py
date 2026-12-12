@@ -33,10 +33,13 @@ Method (autosomes):
   The model's levels (BAF, haplotype BAF, depth centre and noise) and the cell QC come from the autosomes only.
 
 Sex chromosomes (--sex auto, the default; the pseudo-autosomal regions PAR1 / PAR2 are left out):
-  The sex comes from the normal: heterozygous sites per Mb on X outside the PARs, relative to the autosomes (the
-  same het filters; about 0.6 in a female, near 0 in a male). female >= --female-het-ratio; male <= --male-het-ratio
-  and the cell's X depth below 1.5 copies (an input without X sites also has a ratio of 0); anything else, or no X
-  depth: unknown, and X / Y are left out (as with --sex none). --sex male / female sets it.
+  The sex comes from the normal alone, so every cell of a donor gets the same one: sites heterozygous in the normal
+  (normal depth and VAF filters only, not the cell's coverage) per Mb on X outside the PARs, relative to the
+  autosomes (about 0.6 in a female, near 0 in a male). female >= --female-het-ratio; male <= --male-het-ratio. The
+  cell's X depth plays no part (since 2026-12-12; before, a male cell with a gained X became 'unknown' and its X / Y
+  were left out). unknown, and X / Y left out (as with --sex none): a ratio between the two limits, fewer than
+  MIN_X_RECORDS records on X in the site input (no X data: a ratio of 0 would otherwise look male) or no X depth.
+  --sex male / female sets it.
   female: X is modelled like an autosome (2 copies, BAF and LOH); Y is left out.
   male:   X and Y have one copy and no het sites, so depth only: copy number 0, 1, 2, 3, 4 with 1 expected; a run of
           0 is a loss, of 2 or more a gain, if at least --min-haploid-mb long. No cnLOH can be seen. Their rows have
@@ -59,13 +62,14 @@ import sys
 
 import numpy as np
 
-VERSION = '0.3.0'
+VERSION = '0.3.1'
 AUTOSOMES = [str(i) for i in range(1, 23)]
 SEX_CHROMOSOMES = ['X', 'Y']
 CHROMOSOMES = AUTOSOMES + SEX_CHROMOSOMES
 # GRCh38 pseudo-autosomal regions (1-based, inclusive): two copies in both sexes, reads split between X and Y
 PAR = {'X': [(10001, 2781479), (155701383, 156030895)], 'Y': [(10001, 2781479), (56887903, 57217415)]}
 X_OUTSIDE_PAR_BP = PAR['X'][1][0] - PAR['X'][0][1] - 1
+MIN_X_RECORDS = 100     # records on X (PARs included) in the site input below which the sex is not decided
 PON_COPIES = {'male': {'X': 1, 'Y': 1}, 'female': {'X': 2, 'Y': 0}}     # copies of X / Y in the panel of normals
 CN_STATES = np.array([0.0, 1.0, 2.0, 3.0, 4.0])
 COLUMNS = ['sample', 'chrom', 'start', 'end', 'copy_number', 'loh', 'event', 'depth_cn', 'baf_dev', 'phased_dev', 'n_bins',
@@ -203,6 +207,7 @@ def baf_sites(path, centromeres, args):
     haplotype 1, -1 on haplotype 2, 0 not phased."""
     head = header_of(path)
     out = {}
+    evidence = {'x_records': 0, 'normal_het': {}}
     phase_of = {'1': 1, '2': -1}                               # optional column alt_hap: haplotype of the alternative allele
     extra = ['alt_hap'] if 'alt_hap' in head else []
     if 'VAF' in head:
@@ -215,13 +220,29 @@ def baf_sites(path, centromeres, args):
             hap = np.array([phase_of.get(r[-1], 0) if extra else 0 for r in v], np.int8)
             keep = ~in_centromere(c, pos, pos, centromeres, args.centromere_extension) & ~in_par(c, pos, pos)
             out[c] = (pos[keep], vaf[keep], dp[keep], hap[keep])
-        return out                                            # normal-het and depth filters already applied upstream
+            evidence['normal_het'][c] = pos[keep]
+            if c == 'X':
+                evidence['x_records'] = len(v)
+        return out, evidence                                  # normal-het and depth filters already applied upstream
     rows, _ = read_columns(path, ['position', 'normal_ref', 'normal_alt', 'cell_ref', 'cell_alt'] + extra, CHROMOSOMES)
     for c, v in rows.items():
         a = np.array([[0 if x in ('.', 'NA', '') else int(x) for x in r[:5]] for r in v], np.int64)
         hap = np.array([phase_of.get(r[5], 0) if extra else 0 for r in v], np.int8)
         out[c] = het_sites(c, *a.T, hap, centromeres, args)
-    return out
+        evidence['normal_het'][c] = normal_het_positions(c, a[:, 0], a[:, 1], a[:, 2], centromeres, args)
+        if c == 'X':
+            evidence['x_records'] = len(v)
+    return out, evidence
+
+
+def normal_het_positions(chrom, pos, nr, na, centromeres, args):
+    """Positions heterozygous in the normal (its depth and VAF filters only), outside centromeres and PARs: the sex
+    evidence, the same for every cell of the donor."""
+    n_dp = nr + na
+    n_vaf = na / np.maximum(n_dp, 1)
+    keep = ((n_dp > args.min_depth_normal) & (n_vaf > args.normal_vaf[0]) & (n_vaf < args.normal_vaf[1])
+            & ~in_centromere(chrom, pos, pos, centromeres, args.centromere_extension) & ~in_par(chrom, pos, pos))
+    return pos[keep]
 
 
 def het_sites(chrom, pos, nr, na, cr, ca, hap, centromeres, args):
@@ -265,7 +286,7 @@ def sites_from_vcf(germline_vcf, phased_vcfs, normal, cell, centromeres, args):
     gnomAD's marker in the header only common population SNPs are used: other sites are kept in the germline VCF only
     when called in every sample, which would remove exactly the sites that lost an allele."""
     phase = phase_from_vcfs(phased_vcfs, normal) if phased_vcfs else {}
-    data, common_only = {}, False
+    data, common_only, x_records = {}, False, 0
     with opener(germline_vcf) as f:
         for line in f:
             if line.startswith('#'):
@@ -275,6 +296,7 @@ def sites_from_vcf(germline_vcf, phased_vcfs, normal, cell, centromeres, args):
                 continue
             p = line.rstrip('\r\n').split('\t')
             chrom = bare(p[0])
+            x_records += chrom == 'X'
             if chrom not in CHROMOSOMES or len(p[3]) != 1 or len(p[4]) != 1 or (common_only and 'GNOMAD_COMMON=1' not in p[7]):
                 continue
             keys = p[8].split(':')
@@ -288,14 +310,15 @@ def sites_from_vcf(germline_vcf, phased_vcfs, normal, cell, centromeres, args):
                 counts += [int(x) if x.isdigit() else 0 for x in ad[:2]] if len(ad) >= 2 else [0, 0]
             position = int(p[1])
             data.setdefault(chrom, []).append([position] + counts + [phase.get(chrom, {}).get((position, p[3], p[4]), 0)])
-    out = {}
+    out, evidence = {}, {'x_records': x_records, 'normal_het': {}}
     for chrom, v in data.items():
         pos, nr, na, cr, ca, hap = np.array(v, np.int64).T
         out[chrom] = het_sites(chrom, pos, nr, na, cr, ca, hap.astype(np.int8), centromeres, args)
+        evidence['normal_het'][chrom] = normal_het_positions(chrom, pos, nr, na, centromeres, args)
     total = sum(len(v[0]) for v in out.values())
     if phased_vcfs and total and not sum(int((v[3] != 0).sum()) for v in out.values()):
         sys.exit('ptato_cnv: none of the %d het sites is in the phased VCF(s): wrong files, sample or chromosome names?' % total)
-    return out
+    return out, evidence
 
 
 # ------------------------------------------------------------------------------------------------ bins
@@ -370,14 +393,15 @@ def site_points(arm):
     return x, values[row, col] + shift, row
 
 
-def x_het_ratio(sites):
-    """Het sites per bp on X outside the PARs, relative to the autosomes (over the span of their sites); NaN with too
-    few autosomal sites. The sites passed the normal-het filters, so this is a property of the normal."""
-    n_auto = sum(len(sites[c][0]) for c in AUTOSOMES if c in sites)
-    span = sum(int(sites[c][0].max() - sites[c][0].min()) for c in AUTOSOMES if c in sites and len(sites[c][0]) > 1)
+def x_het_ratio(evidence):
+    """Sites heterozygous in the normal per bp on X outside the PARs, relative to the autosomes (over the span of their
+    sites); NaN with too few autosomal sites. Normal filters only: a property of the donor, not of the cell."""
+    het = evidence['normal_het']
+    n_auto = sum(len(het[c]) for c in AUTOSOMES if c in het)
+    span = sum(int(het[c].max() - het[c].min()) for c in AUTOSOMES if c in het and len(het[c]) > 1)
     if n_auto < 10000 or not span:
         return float('nan')
-    n_x = len(sites['X'][0]) if 'X' in sites else 0
+    n_x = len(het['X']) if 'X' in het else 0
     return (n_x / X_OUTSIDE_PAR_BP) / (n_auto / span)
 
 
@@ -390,21 +414,23 @@ def x_depth_ratio(depth):
     return 2.0 * float(np.median(x)) / float(np.median(auto))
 
 
-def decide_sex(sites, depth, args):
-    """('female' | 'male' | 'unknown', het ratio): --sex, or with --sex auto from x_het_ratio (the normal). Male also
-    needs the cell's X depth below 1.5 copies: an input without X sites (e.g. a VCF of the autosomes) has a ratio of 0
-    too. No X depth: unknown. 'none' leaves X / Y out."""
-    ratio = x_het_ratio(sites)
+def decide_sex(evidence, depth, args):
+    """('female' | 'male' | 'unknown', het ratio, reason): --sex, or with --sex auto from the normal's x_het_ratio.
+    The cell's X depth is not used (a gained or lost X must not change the sex), only whether there is X depth at
+    all. Unknown without X records in the site input (an autosome-only input has a ratio of 0 too), without X depth,
+    with too few sites (NaN) or a ratio between the limits. 'none' leaves X / Y out."""
+    ratio = x_het_ratio(evidence)
     if args.sex != 'auto':
-        return args.sex, ratio
-    x_depth = x_depth_ratio(depth)
-    if not x_depth == x_depth:
-        return 'unknown', ratio
+        return args.sex, ratio, 'set'
+    if evidence['x_records'] < MIN_X_RECORDS:
+        return 'unknown', ratio, 'fewer than %d records on X in the site input' % MIN_X_RECORDS
+    if not x_depth_ratio(depth) == x_depth_ratio(depth):
+        return 'unknown', ratio, 'no X depth'
     if ratio >= args.female_het_ratio:
-        return 'female', ratio
-    if ratio <= args.male_het_ratio and x_depth < 1.5:
-        return 'male', ratio
-    return 'unknown', ratio                                     # also NaN: too few sites to tell
+        return 'female', ratio, 'normal'
+    if ratio <= args.male_het_ratio:
+        return 'male', ratio, 'normal'
+    return 'unknown', ratio, 'X het-site ratio between the limits'      # also NaN: too few sites to tell
 
 
 def ploidy_of(sex):
@@ -902,13 +928,14 @@ def main(argv=None):
         depth, prefix = depth_from_cobalt(args.cobalt, args.pon, centromeres, args.centromere_extension,
                                           *args.pon_quantiles, pon_sex=args.pon_sex)
     if args.germline_vcf:
-        sites = sites_from_vcf(args.germline_vcf, args.phased_vcf, args.normal_sample, args.sample, centromeres, args)
+        sites, evidence = sites_from_vcf(args.germline_vcf, args.phased_vcf, args.normal_sample, args.sample,
+                                         centromeres, args)
     else:
-        sites = baf_sites(args.baf_sites, centromeres, args)
-    sex, ratio = decide_sex(sites, depth, args)
+        sites, evidence = baf_sites(args.baf_sites, centromeres, args)
+    sex, ratio, why = decide_sex(evidence, depth, args)
     if sex == 'unknown':
-        print('WARNING: %s: sex not clear (X / autosome het-site ratio %.3f, X depth %.2f copies): X and Y left out; '
-              'set --sex' % (args.sample, ratio, x_depth_ratio(depth)), file=sys.stderr)
+        print('WARNING: %s: sex not clear (%s; X / autosome het-site ratio of the normal %.3f): X and Y left out; '
+              'set --sex' % (args.sample, why, ratio), file=sys.stderr)
     arms = make_bins(depth, sites, centromeres, args, ploidy_of(sex))
     if not any(a['chrom'] in AUTOSOMES for a in arms) or not any(len(sites[c][0]) for c in AUTOSOMES if c in sites):
         sys.exit('ptato_cnv: no usable depth bins or BAF sites')

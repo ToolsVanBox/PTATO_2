@@ -17,7 +17,10 @@ process PTATO_POSTQC {
     tuple val(run_id), path("${run_id}.post.qcreport.pdf"), path("${run_id}.post.qcreport.txt"), emit: report
   script:
     def normals = [ normal_ids ].flatten().join(',')
-    def sig = signatures ? "--signatures ${signatures}" : ''
+    // refit set (params.signature_set) and the extra candidate artefact signatures of thresholds.ini [Signatures]
+    def extra = ( params.read_thresholds.call(params.thresholds_ini).Signatures ?: [:] ).extra_artefacts ?: ''
+    def sig = signatures ? "--signatures ${signatures} --signature-names ${params.signature_names.call(params.thresholds_ini).join(',')}" +
+                           ( extra ? " --extra-artefacts ${extra}" : '' ) : ''
     def regions = cnv_regions ? "--cnv-regions ${cnv_regions}" : ''
     """
     export MPLCONFIGDIR=\$PWD/.mpl

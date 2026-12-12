@@ -8,7 +8,9 @@ Nothing assumes that the cells of a batch are related. Inputs are the files PTAT
   <cell>.dioscuri.qc.tsv
   <cell>.cnv.bins.tsv                      optional (CNV stage)
 Optional: --germline-vcf (the annotated multi-sample input VCF) + --normal-sample (germline SNP recovery per cell), --cnv-regions (batch table: those regions
-are left out of the recovery), --signatures + --signature-names (refit of the 96-channel profiles).
+are left out of the recovery), --signatures + --signature-names (refit of the 96-channel profiles; the artefact
+signature first) + --extra-artefacts (other candidate artefact signatures, e.g. SBS54,SBS57: each is added to the
+artefact signature in turn, and the combined artefact share is reported; the main estimate stays as it is).
 Needs numpy and matplotlib (the Dioscuri image has both)."""
 
 import argparse
@@ -27,7 +29,8 @@ import matplotlib.pyplot as plt                      # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
 import numpy as np                                    # noqa: E402
 
-VERSION = '0.1.0'
+VERSION = '0.2.0'
+FIT_COSINE_MIN = 0.9      # below: the refit set does not describe the SNVs well; their artefact share is marked
 BLUE, AQUA, YELLOW, RED, VIOLET, GREY, INK = '#2a78d6', '#1baf7a', '#eda100', '#e34948', '#4a3aa7', '#a8a7a1', '#000000'
 CLASSES = [('supported', BLUE), ('intermediate', YELLOW), ('contradicted', RED), (None, GREY)]
 AUTOSOMES = {str(i) for i in range(1, 23)}
@@ -340,29 +343,40 @@ def shared_private(cells, group):
 
 
 def artefact_fit(v, refit, minimum):
-    """Refit of a 96-channel count vector. refit: (names, matrix) with the PTA artefact signature in column 0. Returns
-    (share of the artefact signature, weights as shares, cosine of the fit); None below `minimum` SNVs."""
+    """Refit of a 96-channel count vector. refit: (names, matrix[, n]) with the n artefact signatures (default 1) in
+    the first columns. Returns (share of the artefact signatures together, weights as shares, cosine of the fit);
+    None below `minimum` SNVs."""
     if refit is None or v.sum() < minimum:
         return None
-    m = refit[1]
+    m, n = refit[1], refit[2] if len(refit) > 2 else 1
     w = nnls(m, v / v.sum())
     if not w.sum():
         return None
-    return float(w[0] / w.sum()), w / w.sum(), cosine(m @ w, v / v.sum())
+    return float(w[:n].sum() / w.sum()), w / w.sum(), cosine(m @ w, v / v.sum())
 
 
-def signature_sets(path, wanted):
-    """The refit set (first name = PTA artefact signature) and the same set with each other PTA_* signature of the
-    file in its place, to show how much the share depends on which artefact signature is taken."""
+def signature_sets(path, wanted, extra=()):
+    """Refit sets (names, matrix, number of artefact columns): the main set (first name = PTA artefact signature), the
+    same set with each other PTA_* signature of the file in its place (how much the share depends on which artefact
+    signature is taken), then the main set with each extra candidate artefact signature added to the artefact one."""
     if not wanted:
         return []
     names, m = read_signatures(path, [])
     if not names or wanted[0] not in names:
         print('ptato_postqc.py: WARNING artefact signature %s not in the signatures file - no artefact shares' % wanted[0])
         return []
+    missing = [x for x in list(wanted[1:]) + list(extra) if x not in names]
+    if missing:
+        print('ptato_postqc.py: WARNING signature(s) %s not in the signatures file - left out' % ', '.join(missing))
     true = [x for x in wanted[1:] if x in names]
-    arts = [wanted[0]] + [x for x in names if x.startswith('PTA_') and x != wanted[0]]
-    return [([a] + true, m[:, [names.index(x) for x in [a] + true]]) for a in arts]
+    arts = [[wanted[0]]] + [[x] for x in names if x.startswith('PTA_') and x != wanted[0]]
+    arts += [[wanted[0], x] for x in extra if x in names and x not in true]
+    return [(a + true, m[:, [names.index(x) for x in a + true]], len(a)) for a in arts]
+
+
+def set_label(refit):
+    """'PTA_x' or 'PTA_x + SBS54' (the artefact signatures of a refit set)."""
+    return ' + '.join(refit[0][:refit[2]])
 
 
 def add_shares(summaries, cells, groups, sets, th):
@@ -381,6 +395,13 @@ def add_shares(summaries, cells, groups, sets, th):
             s['snv_pass_%s' % kind if kind != 'all' else 'snv_pass_autosomal_in_refit'] = float('nan') if rows is None else len(rows)
             fit = None if rows is None or not sets else artefact_fit(spectrum(rows), sets[0], minimum)
             s['artefact_share_%s' % kind] = fit[0] if fit else float('nan')
+            s['artefact_fit_cosine_%s' % kind] = fit[2] if fit else float('nan')
+    for s in summaries:
+        for refit in sets[1:]:                    # extra candidate artefact signatures: share with each one added
+            passed = [r for r in cells[s['cell']]['snvs'] if r['auto'] and r['status'] == 'PASS']
+            if refit[2] > 1:
+                fit = artefact_fit(spectrum(passed), refit, minimum)
+                s['artefact_share_all_with_%s' % refit[0][1]] = fit[0] if fit else float('nan')
 
 
 def summarise(c, germ):
@@ -540,6 +561,15 @@ def relatedness_page(pdf, run, summaries, groups, share, count, sets, th):
     if sets:
         note += (' Artefact share: share of %s in a refit of the autosomal PASS SNVs with %s (needs >= %s SNVs). It is a '
                  'model estimate, not a count of false calls.' % (sets[0][0][0], ', '.join(sets[0][0][1:]), th['spectra_min_mutations']))
+        poor = ['%s %s %.2f' % (s['cell'], kind, s['artefact_fit_cosine_%s' % kind]) for s in summaries
+                for kind in ('all', 'shared', 'private') if s['artefact_fit_cosine_%s' % kind] < FIT_COSINE_MIN]
+        if poor:
+            note += (' Hatched: refit cosine below %.1f, the set does not describe these SNVs well and the share is not '
+                     'reliable (%s).' % (FIT_COSINE_MIN, '; '.join(poor[:6]) + ('; ...' if len(poor) > 6 else '')))
+        extra = [refit[0][1] for refit in sets if refit[2] > 1]
+        if extra:
+            note += (' Other candidate artefact signatures (%s): artefact share with each added, in the .txt table '
+                     '(artefact_share_all_with_*) and the shared / private pages.' % ', '.join(extra))
     fig = page('%s: relatedness and PTA artefact signature share' % run, note)
     ax = fig.add_axes([0.11, 0.22, 0.36, 0.58])
     if len(names) > 1:
@@ -558,7 +588,12 @@ def relatedness_page(pdf, run, summaries, groups, share, count, sets, th):
     bx = fig.add_axes([0.6, 0.22, 0.36, 0.58])
     x = np.arange(len(names))
     for k, (kind, colour, label) in enumerate((('all', GREY, 'All PASS'), ('shared', AQUA, 'Shared'), ('private', VIOLET, 'Private'))):
-        bx.bar(x + 0.27 * (k - 1), [100 * s['artefact_share_%s' % kind] for s in summaries], 0.27, color=colour, label=label)
+        bars = bx.bar(x + 0.27 * (k - 1), [100 * s['artefact_share_%s' % kind] for s in summaries], 0.27, color=colour,
+                      label=label)
+        for bar, s in zip(bars, summaries):
+            if s.get('artefact_fit_cosine_%s' % kind, 1.0) < FIT_COSINE_MIN:
+                bar.set_hatch('////')
+                bar.set_edgecolor(INK)
     bx.set_xticks(x, names, rotation=90, fontsize=6)
     bx.set_ylim(0, 100)
     bx.set_ylabel('Artefact signature share (%)')
@@ -610,10 +645,10 @@ def group_page(pdf, run, number, group, cells, summaries, sets, th):
     ax.set_title('Artefact share by choice of artefact signature')
     if sets:
         rows = []
-        for names, m in sets:
-            out = [names[0]]
+        for refit in sets:
+            out = [set_label(refit)]
             for v in vectors:
-                fit = artefact_fit(v, (names, m), minimum)
+                fit = artefact_fit(v, refit, minimum)
                 out += [fmt(100 * fit[0], 0, '%') if fit else 'NA', fmt(fit[2], 3) if fit else 'NA']
             rows.append(out)
         table(ax, ['Artefact signature', 'Shared', 'Fit\ncosine', 'Private', 'Fit\ncosine'], rows, [0.4, 0.15, 0.15, 0.15, 0.15])
@@ -878,7 +913,9 @@ def main(argv=None):
     ap.add_argument('--cnv-regions')
     ap.add_argument('--thresholds')
     ap.add_argument('--signatures')
-    ap.add_argument('--signature-names', help='comma-separated; default: [Dioscuri] signature_check of --thresholds')
+    ap.add_argument('--signature-names', help='comma-separated, the artefact signature first (the pipeline gives '
+                                              'thresholds.ini [Signatures] artefact + params.signature_set)')
+    ap.add_argument('--extra-artefacts', default='', help='comma-separated other candidate artefact signatures')
     a = ap.parse_args(argv)
     th = read_thresholds(a.thresholds)
     cells = load_cells(a.dir, a.run)
@@ -895,7 +932,8 @@ def main(argv=None):
     summaries = [summarise(c, germ) for c in cells.values()]
     corr = ab_correlation(cells)
     wanted = [x.strip() for x in (a.signature_names or th['signature_check']).split(',') if x.strip()]
-    sets = signature_sets(a.signatures, wanted) if a.signatures else []
+    extra = [x.strip() for x in a.extra_artefacts.split(',') if x.strip()]
+    sets = signature_sets(a.signatures, wanted, extra) if a.signatures else []
     groups, share, count = relatedness(cells, th)
     add_shares(summaries, cells, groups, sets, th)
     with open(a.out + '.txt', 'w', newline='', encoding='utf-8') as f:

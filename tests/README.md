@@ -35,10 +35,10 @@ inside; loss; gain; low depth without allele loss; depth re-centring; `chr` name
 table); raw BAF values kept for the plots; sites not heterozygous in the normal; COBALT + panel normalisation; the 10 Mb filtered table; and
 `bin/ptato_cnv_batch.py` (a failed cell keeps only batch-supported regions; a short region shared by 3 cells stays in
 the filtered table, a private one does not; both PDFs are written; a focal amplification is found and labelled while a
-broad gain is not; noise metrics and class). With phased data (column `alt_hap`, or a germline VCF plus a phased VCF): a gain that depth alone misses is found; a
+broad gain is not; a focal call in one cell is confirmed only at an amplification target; noise metrics and class). With phased data (column `alt_hap`, or a germline VCF plus a phased VCF): a gain that depth alone misses is found; a
 depth step with balanced haplotypes is not called; LOH with phase switch errors; VCF input with the phase taken from the
 normal; reading a table of amplified genes. Sex chromosomes (full-length X / Y): female X called like an autosome (PAR left
-out); male X / Y at one copy, loss of Y and an X gain found from depth; unclear sex or no X data leaves X / Y out; `--sex`
+out); male X / Y at one copy, loss of Y and an X gain found from depth; a male cell with the whole X gained stays male (sex from the normal); unclear sex or no X data leaves X / Y out; `--sex`
 sets it and `none` keeps the autosomes unchanged; the batch warns when cells disagree on sex. Needs numpy and matplotlib.
 
 ## Pipeline wiring: stub-test data
