@@ -17,6 +17,12 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 - New `publish_cobalt` (default `false`): COBALT's files (read-count ratios, ~110 MB a cell, 1.1 GB for 10 cells) are
   no longer copied to cnv/<cell>/; the CNV caller reads them inside the run. Published with `publish_cobalt = true`
   or `publish_intermediate = true` (needed to re-run bin/ptato_cnv.py outside the pipeline).
+- `[Dioscuri] signature_floor` 0.17 -> 0.04: re-measured with the new blood set on PQD6 (all candidate SNVs shared
+  within the related lineage, 8 cells, Dioscuri's refit: 0.043 pooled, 0.03-0.06 per cell; the old set gives 0.11).
+- tools/compare_outputs.py skips a work/ folder inside the out_dir.
+- PQD6 A (`germline_filter = 'snpsift'`) vs B (bcftools), HPC: the germline VCF has the same records (QUAL written
+  50.0 vs 50). SHAPEIT (1 thread, fixed seed) phased 5 of 22 chromosomes differently between the runs, and everything
+  downstream of phasing differs slightly (PASS counts by 1-30 a cell): run-to-run variation, not the germline step.
 - tests/tools/test_germline_hets.sh: mktemp template with 6 X and a /tmp fallback, for the BusyBox bcftools image and
   a host TMPDIR that the container does not see.
 

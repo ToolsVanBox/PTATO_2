@@ -12,7 +12,7 @@ each out_dir. Standard library only. Prints file paths and counts, no variant or
 - .tsv / .txt / .csv / .bed / .len: text compared line by line.
 - .rds: compared byte for byte (R serialisation of identical objects is identical).
 - skipped: .tbi / .csi (follow the compressed bytes), .pdf / .html / .png (embed dates), log/ (run reports),
-  versions.yml.
+  work/ (a Nextflow work folder inside the out_dir), versions.yml.
 Exit status 0 when every compared file is identical and both runs have the same files.
 """
 import argparse
@@ -21,7 +21,7 @@ import os
 import sys
 
 SKIP_EXT = ('.tbi', '.csi', '.pdf', '.html', '.png', '.svg')
-SKIP_DIRS = ('log', 'pipeline_info')
+SKIP_DIRS = ('log', 'pipeline_info', 'work')
 VARYING_HEADER = ('Version=', 'Command=', '##fileDate', '##SnpSift', '##FILTER=<ID=SnpSift')
 
 
