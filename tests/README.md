@@ -22,6 +22,13 @@ BEDs (one with `chr` names) and a `chr`-named panel of normals, runs `bin/annota
 flag; also: a header-only flag without matches, a list without autosomes and a BED given as panel must fail. Needs
 bcftools, tabix, bgzip and python3.
 
+## Germline het selection: `bash tests/tools/test_germline_hets.sh`
+Synthetic VCFs (`tests/tools/germline_hets/`, made by its `make_vcf.py`) with the genotype / AD edge cases; checks
+that `bin/germline_hets.sh` keeps exactly the records the old SnpSift filter kept (`expected_*.txt`: CHROM POS REF ALT,
+made once with SnpSift 4.3.1t from bioconda, applying the SnpSift module's filter expression), for one normal, two
+normals, a normal in a middle column, mode `all` and a VCF without the GNOMAD_COMMON header; and that a missing normal
+stops the script. Needs bcftools.
+
 ## Copy-number / LOH caller: `python3 tests/tools/test_cnv_caller.py`
 Synthetic cells on two short chromosomes for `bin/ptato_cnv.py`: diploid; copy-neutral LOH without and with a deletion
 inside; loss; gain; low depth without allele loss; depth re-centring; `chr` names; a noisy cell (QC FAIL, header-only

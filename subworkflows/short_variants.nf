@@ -4,6 +4,7 @@ nextflow.enable.dsl=2
 // Include modules 
 include { SnpSift } from '../modules/local/ShortVariants/SnpSift/main'
 include { GERMLINE_BIALLELIC_SNVS } from '../modules/local/ShortVariants/biallelic_snvs/main'
+include { GERMLINE_HETS } from '../modules/local/ShortVariants/germline_hets/main'
 include { PTATO_SUMMARY } from '../modules/local/ShortVariants/summary/main'
 include { PTATO_CLONAL_RESCUE } from '../modules/local/ShortVariants/clonal_rescue/main'
 include { PTATO_DONOR_VCF } from '../modules/local/ShortVariants/summary/donor_vcf'
@@ -54,6 +55,12 @@ workflow ShortVariants {
         // ASAP does not write. Somatic: SMuRF keeps the marker on the candidates (no longer removed, 2026-11-20); PTATO
         // leaves them out of the calibration and the PASS calls and counts them ([PTATO] known_variant_info).
         def single_pass = params.annotate_single_pass.toString().toBoolean()   // gnomAD + exclude lists in ONE step (ANNOTATE_BATCH_VCF)
+        // germline het VCF: 'bcftools' (bin/germline_hets.sh; written by ANNOTATE_BATCH_VCF when that step runs, else by
+        // GERMLINE_HETS) or 'snpsift' (GERMLINE_BIALLELIC_SNVS -> SnpSift -> bgzip/tabix, as before 2026-12-12; same records)
+        if ( !( params.germline_filter in [ 'bcftools', 'snpsift' ] ) ) {
+            error "germline_filter must be bcftools or snpsift (got '${params.germline_filter}')"
+        }
+        def germline_bcftools = params.germline_filter == 'bcftools'
         def gnomad = null
         def gnomad_tbi = null
         if ( params.gnomad_annotation.toString().toBoolean() ) {
@@ -95,13 +102,18 @@ workflow ShortVariants {
                 error "Exclude lists must have different file names: ${names}"
             }
         }
-        if ( single_pass && ( gnomad || exclude_lists ) ) {
-            // gnomAD marker and exclude-list flags in one pass over the genotypes (bin/annotate_batch_vcf.sh)
+        def annotate_batch = single_pass && ( gnomad || exclude_lists )
+        ch_germline_hets = channel.empty()      // [ meta, germline.vcf.gz, tbi ] from ANNOTATE_BATCH_VCF
+        if ( annotate_batch ) {
+            // gnomAD marker and exclude-list flags in one pass over the genotypes (bin/annotate_batch_vcf.sh); with
+            // germline_filter = 'bcftools' the germline het VCF in the same task
             ANNOTATE_BATCH_VCF( ch_annotated_vcfs, fasta, fai,
                                 gnomad ? gnomad : [], gnomad_tbi ? gnomad_tbi : [],
                                 exclude_lists.collectMany { l -> [ l[2], l[3] ] },
-                                exclude_lists.collect { l -> "${l[0]}:${l[1]}:${l[2].name}".toString() } )
+                                exclude_lists.collect { l -> "${l[0]}:${l[1]}:${l[2].name}".toString() },
+                                germline_bcftools ? ch_normal_id : channel.value( [] ) )
             ch_annotated_vcfs = ANNOTATE_BATCH_VCF.out.vcf.join( ANNOTATE_BATCH_VCF.out.tbi )
+            ch_germline_hets = ANNOTATE_BATCH_VCF.out.germline
         } else if ( exclude_lists ) {
             ANNOTATE_EXCLUDE_LISTS( ch_annotated_vcfs, fasta, fai,
                                     exclude_lists.collectMany { l -> [ l[2], l[3] ] },
@@ -109,28 +121,37 @@ workflow ShortVariants {
             ch_annotated_vcfs = ANNOTATE_EXCLUDE_LISTS.out.vcf.join( ANNOTATE_EXCLUDE_LISTS.out.tbi )
         }
 
-        // Create germline vcf with all annotation fields for downstream steps 
-        // only biallelic SNVs into the germline path (params.germline_biallelic_snvs; phase B3)
-        if ( params.germline_biallelic_snvs.toString().toBoolean() ) {
-            GERMLINE_BIALLELIC_SNVS( ch_annotated_vcfs )
-            ch_germline_source = GERMLINE_BIALLELIC_SNVS.out.vcf
-        } else {
-            ch_germline_source = ch_annotated_vcfs
-        }
-        ch_snpsift_input = ch_germline_source
-            .combine(ch_normal_id)
-            .map { meta, vcf, tbi, normal_ids ->
-                tuple(
-                    meta.run_id ?: meta.run_id ?: meta.id,    // val(normal_id)
-                    meta.id,                                  // val(sample_id)
-                    vcf,                                      // path(vcf_gz)
-                    tbi,                                      // path(tbi)
-                    normal_ids                                // val(normal_sample_ids)
-                )
+        // Germline het VCF with all annotation fields for downstream steps: [ donor_id, sample_id, vcf.gz, tbi ]
+        // (only biallelic SNVs with params.germline_biallelic_snvs; phase B3)
+        if ( germline_bcftools ) {
+            if ( !annotate_batch ) {
+                GERMLINE_HETS( ch_annotated_vcfs, ch_normal_id )
+                ch_germline_hets = GERMLINE_HETS.out.vcf
             }
-        SnpSift(ch_snpsift_input)
-        SnpSift_bgziptabix( toNfcore( SnpSift.out ) )
-        ch_germline_vcf = fromNfcore( SnpSift_bgziptabix.out.gz_tbi )
+            ch_germline_vcf = ch_germline_hets
+                .map { meta, vcf, tbi -> [ meta.run_id ?: meta.id, meta.id, vcf, tbi ] }
+        } else {
+            if ( params.germline_biallelic_snvs.toString().toBoolean() ) {
+                GERMLINE_BIALLELIC_SNVS( ch_annotated_vcfs )
+                ch_germline_source = GERMLINE_BIALLELIC_SNVS.out.vcf
+            } else {
+                ch_germline_source = ch_annotated_vcfs
+            }
+            ch_snpsift_input = ch_germline_source
+                .combine(ch_normal_id)
+                .map { meta, vcf, tbi, normal_ids ->
+                    tuple(
+                        meta.run_id ?: meta.id,                   // val(donor_id)
+                        meta.id,                                  // val(sample_id)
+                        vcf,                                      // path(vcf_gz)
+                        tbi,                                      // path(tbi)
+                        normal_ids                                // val(normal_sample_ids)
+                    )
+                }
+            SnpSift(ch_snpsift_input)
+            SnpSift_bgziptabix( toNfcore( SnpSift.out ) )
+            ch_germline_vcf = fromNfcore( SnpSift_bgziptabix.out.gz_tbi )
+        }
 
 
         ch_smurf_vcfs = ch_annotated_vcfs

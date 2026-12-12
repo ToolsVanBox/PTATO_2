@@ -9,6 +9,22 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### Germline het selection in one bcftools pass, inside the annotation step (2026-12-12)
+- **`bin/germline_hets.sh`** selects the germline het SNVs (biallelic SNVs; known population SNP het in the normal, or
+  normal VAF > 0.3, het in the normal and a variant genotype in all samples but one) in one `bcftools view`, bgzipped
+  and indexed. **ANNOTATE_BATCH_VCF** (the default annotation path) now writes this VCF in its own task, so the three
+  tasks GERMLINE_BIALLELIC_SNVS -> SnpSift -> bgzip/tabix (~10 min on Google Batch, most of it VM start-up, on the
+  critical path) are gone. Without that step (`annotate_single_pass = false`, or nothing to annotate) a single
+  `GERMLINE_HETS` task does it. `germline_filter = 'snpsift'` keeps the old three steps.
+- Same records as the SnpSift filter. Two SnpSift semantics are kept on purpose: half-missing genotypes (`./1`,
+  `0/.`, ...) count as het (SnpSift's `isHet()`), and half-missing genotypes with an ALT allele count as variant
+  (`countVariant()`). Text differences only: SnpSift wrote QUAL as a decimal (`50.0`) and added three header lines.
+- Results: unchanged. Checked against SnpSift 4.3.1t (the pipeline's version) on synthetic VCFs with every genotype /
+  AD edge case (half-missing, haploid, missing / short / zero AD, VAF at 0.3, GNOMAD_COMMON 1 / 0 / absent / no
+  header, variant counts at the threshold, two normals, a normal in a middle column, mode `all`): 6 sets, ~90,000
+  biallelic SNVs, identical records. Kept as `tests/tools/test_germline_hets.sh`. Stub test 59 -> 56 tasks; same
+  published files with all three settings. To do: the same comparison on a real batch (HPC).
+
 ### Fewer tasks and smaller memory requests for Google Batch (2026-12-11)
 The first cloud run (3 cells + normal, `-profile gcp`) took 1 h 28 min for 239 tasks: every task waited ~2 min for
 its VM (8.2 h in all against 7.4 h of task run time), and about 25 steps run one after the other. Tasks: 53 per cell
