@@ -9,6 +9,17 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### CNV on by default; run template trimmed (2026-12-12)
+- `run.CNV` defaults to `true` (nextflow.config and the run template): Dioscuri gets the copy-number / LOH regions it
+  needs without a setting. `false` turns it off as before (Dioscuri then warns that it runs without them).
+- Run template: the commented `shapeit5_sif` / `gatk4_sif` lines are gone (the hpc profiles set `shapeit5_sif`; GATK
+  comes from Seqera Wave). Both parameters still exist in containers.config.
+- New `publish_cobalt` (default `false`): COBALT's files (read-count ratios, ~110 MB a cell, 1.1 GB for 10 cells) are
+  no longer copied to cnv/<cell>/; the CNV caller reads them inside the run. Published with `publish_cobalt = true`
+  or `publish_intermediate = true` (needed to re-run bin/ptato_cnv.py outside the pipeline).
+- tests/tools/test_germline_hets.sh: mktemp template with 6 X and a /tmp fallback, for the BusyBox bcftools image and
+  a host TMPDIR that the container does not see.
+
 ### Generalising beyond blood: CNV sex, focal amplifications, signature sets (2026-12-12)
 Found in the first non-blood batch (PFLG, DMG brain cells: 9 tumour cells + 1 non-tumour).
 - **CNV sex from the normal** (`bin/ptato_cnv.py` 0.3.1). The sex comes from the normal's X het-site density alone

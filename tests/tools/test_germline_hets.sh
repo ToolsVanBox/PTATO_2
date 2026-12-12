@@ -8,7 +8,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 d=$here/germline_hets
 script=$here/../../bin/germline_hets.sh
-w=$(mktemp -d "${TMPDIR:-/tmp}/germline_hets.XXXX")
+tmp=${TMPDIR:-/tmp}; [ -d "$tmp" ] && [ -w "$tmp" ] || tmp=/tmp   # a host TMPDIR may not exist inside a container
+w=$(mktemp -d "$tmp/germline_hets.XXXXXX")   # 6 X: BusyBox mktemp (bcftools image) needs them
 trap 'rm -rf "$w"' EXIT
 fail=0
 
