@@ -37,6 +37,9 @@ chain of dependent steps loses ~4 links (~8 min); most of the gain is in VM star
   sorted BED byte for byte and the same feature values for all 2,149 SNVs (`get_feature_table()` names the columns
   from the row itself); createABtable with a stand-in ABscript.R merges in the old order and exits 137 when a
   chromosome is killed; stub test 59 tasks, the same published files as before (also with `--clonal_rescue false`).
+- Fix (2026-12-12, after the first 10-cell GCP run failed): createABtable passed `phased/phased/<vcf>` to
+  ABscript.R - a staged input's name already holds its stage folder. Now the staged path itself. The local check had
+  missed it because its stand-in ABscript.R never opened the file; it now fails on a missing or mismatched input.
 
 ### Fixes from the ultrareview of the pipeline (2026-12-11)
 All ten findings of the review of the Nextflow code, configs and Python scripts (`rv4-ptato-pipeline`).

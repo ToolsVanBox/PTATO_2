@@ -27,7 +27,7 @@ process createABtable {
     def cs = [ chroms ].flatten()
     if ( vcfs.size() != cs.size() ) { error "createABtable ${sample_id}: ${cs.size()} chromosomes but ${vcfs.size()} phased VCFs" }
     def jobs = (0..<cs.size()).collect { i ->
-        "ABscript.R ${somatic_vcf} ${germline_vcf} phased/${vcfs[i].name} ${cs[i]} ${sample_id}_${cs[i]}.abtable.txt ${params.ref_genome} ${phase}" }
+        "ABscript.R ${somatic_vcf} ${germline_vcf} ${vcfs[i]} ${cs[i]} ${sample_id}_${cs[i]}.abtable.txt ${params.ref_genome} ${phase}" }
     // merge order of the old mergeABtable: the per-chromosome tables sorted by file name
     def tables = cs.collect { c -> "${sample_id}_${c}.abtable.txt".toString() }.toSorted()
     """
