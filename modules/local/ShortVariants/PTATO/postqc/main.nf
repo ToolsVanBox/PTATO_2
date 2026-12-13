@@ -19,7 +19,7 @@ process PTATO_POSTQC {
     def normals = [ normal_ids ].flatten().join(',')
     // refit set (params.signature_set) and the extra candidate artefact signatures of thresholds.ini [Signatures]
     def extra = ( params.read_thresholds.call(params.thresholds_ini).Signatures ?: [:] ).extra_artefacts ?: ''
-    def sig = signatures ? "--signatures ${signatures} --signature-names ${params.signature_names.call(params.thresholds_ini).join(',')}" +
+    def sig = signatures ? "--signatures ${signatures} --signature-names ${params.signature_names.call(params.thresholds_ini, params.signature_set).join(',')}" +
                            ( extra ? " --extra-artefacts ${extra}" : '' ) : ''
     def regions = cnv_regions ? "--cnv-regions ${cnv_regions}" : ''
     """

@@ -58,3 +58,7 @@ Stub checks (run from anywhere):
   Adding `params.resource_dir = '/elsewhere'` to a -c file must stop the run at start-up; `--resource_dir` on the
   command line must not. A samplesheet row with `file_type cram` must fail the samplesheet validation.
 - `--gnomad_annotation false` on the command line: 96 tasks instead of 97 (95 since the CNV calling steps, 97 since SHAPEIT5_VCF, 2026-12-04) (no BCFTOOLS_ANNOTATE_GNOMAD; 2026-11-27, with ANNOTATE_EXCLUDE_LISTS). `--gatk_pon_annotation false`: ANNOTATE_EXCLUDE_LISTS stages the two indel lists only.
+
+## Signature set from run.config: `bash tests/config/test_signature_set.sh`
+Sets `signature_set` in a run.config file (blood, brain, generic, a list) and checks the signature arguments that
+Dioscuri (`ext.args2`) and the PostQC get, with the set's floor. Needs nextflow.

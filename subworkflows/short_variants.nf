@@ -308,8 +308,8 @@ workflow ShortVariants {
         // reference signatures for the Dioscuri QC report (optional resource)
         def sig_file = params.dioscuri_signatures ? file(params.dioscuri_signatures) : null
         // refit set (params.signature_set): checked here, at the start, not when the first Dioscuri task runs
-        def signature_names = params.signature_names.call(params.thresholds_ini)
-        params.signature_floor.call(params.thresholds_ini)   // stops on a malformed <set>_floor
+        def signature_names = params.signature_names.call(params.thresholds_ini, params.signature_set)
+        params.signature_floor.call(params.thresholds_ini, params.signature_set)   // stops on a malformed <set>_floor
         if ( sig_file && sig_file.exists() ) {
             def columns = sig_file.readLines()[0].tokenize('\t')
             def missing = signature_names.findAll { n -> !( n in columns ) }

@@ -9,6 +9,14 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### Fix: signature_set from run.config was ignored (2026-12-13)
+- `signature_set` set in run.config did not reach Dioscuri and the PostQC: the closures `params.signature_names` /
+  `params.signature_floor` read `params.signature_set` themselves, and a closure stored in params sees params as they
+  were before run.config (the default, `blood`). Only a command-line `--signature_set` worked. They now take the set
+  as an argument. Found in PFLG batch 01 on GCP (brain in run.config, blood used: report only, calls unaffected).
+- New `tests/config/test_signature_set.sh`: the set comes from a run.config file and the Dioscuri / PostQC arguments
+  are checked (fails on the previous code).
+
 ### CNV on by default; run template trimmed (2026-12-12)
 - `run.CNV` defaults to `true` (nextflow.config and the run template): Dioscuri gets the copy-number / LOH regions it
   needs without a setting. `false` turns it off as before (Dioscuri then warns that it runs without them).
