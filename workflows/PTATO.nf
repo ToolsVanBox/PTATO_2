@@ -12,7 +12,9 @@ include { ResolveomeFilter } from '../subworkflows/resolveome_filter.nf'
 
 workflow PTATO {
     // Samplesheet -> rows [ meta, file, file_index ], checked before anything runs
+    // nf-schema reads a sample name made of digits only (e.g. a batch VCF row '10') as a number: back to text, as written
     def samplesheet = samplesheetToList(params.input, "${projectDir}/assets/schema_input.json")
+        .collect { row -> [ row[0] + [ id: row[0].id.toString() ] ] + row.drop(1) }
     checkSamplesheet(samplesheet)
     checkThresholds()
     checkResourceDir()

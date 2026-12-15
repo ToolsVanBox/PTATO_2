@@ -9,6 +9,13 @@ How to keep this file: add an entry with every change that is merged; say "Resul
 
 ## [Unreleased] - 2.0.0-dev
 
+### Fix: sample names of digits only, e.g. batch 10 (2026-12-15)
+- nf-schema reads a samplesheet value of digits only as a number, so the VCF row of batch `10` (= run_id) failed
+  validation: "Value is [integer] but should be [string]". `01`-`09` passed (a leading zero keeps it text). The schema
+  now accepts both, and `workflows/PTATO.nf` turns the name back into text as written.
+- Results: unchanged. Checked: stub runs with run_id `10` (failed before the fix) and `01`, the test profile, and
+  `tests/run_id_check.config`. New `tests/numeric_run_id.config`.
+
 ### Fix: signature_set from run.config was ignored (2026-12-13)
 - `signature_set` set in run.config did not reach Dioscuri and the PostQC: the closures `params.signature_names` /
   `params.signature_floor` read `params.signature_set` themselves, and a closure stored in params sees params as they
