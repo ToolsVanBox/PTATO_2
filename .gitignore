@@ -4,3 +4,8 @@ work/
 tests/output/
 tests/output_runconfig/
 tests/output_runid/
+
+# OS and Python byte-code files
+.DS_Store
+__pycache__/
+*.pyc
