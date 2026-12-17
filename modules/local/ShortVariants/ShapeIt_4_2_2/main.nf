@@ -3,8 +3,8 @@ process shapeit {
   label 'shapeit'
   label 'shapeit_4_2_2'
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-      'quay.io/biocontainers/shapeit4:4.2.2--h24bf969_1':
-      'biocontainers/shapeit4:4.2.2--h24bf969_1' }"
+        'quay.io/biocontainers/' + params.containers.shapeit4 :
+        'biocontainers/' + params.containers.shapeit4 }"
       
   input:
     tuple( val(donor_id), val(sample_id), path(vcf_gz), path(tbi), val(chrom) )
@@ -17,8 +17,6 @@ process shapeit {
   script:
     def args = task.ext.args ?: ''
     """
-    host=\$(hostname)
-    echo \${host}
     
     shapeit4 \
     --input ${vcf_gz} \
@@ -29,5 +27,9 @@ process shapeit {
     --sequencing \
     --reference CCDG_14151_B01_GRM_WGS_2020-08-05_chr${chrom}.filtered.shapeit2-duohmm-phased.vcf.gz \
     ${args}
+    """
+  stub:
+    """
+    touch ${sample_id}.${chrom}.phased.vcf.gz
     """
 }

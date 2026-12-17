@@ -11,7 +11,7 @@
       "type": "object",
       "properties": {
         "sample": {
-          "type": "string",
+          "type": ["string", "integer"],
           "pattern": "^\\S+$",
           "errorMessage": "Sample name must be provided and cannot contain spaces",
           "meta": [ "id" ]
@@ -39,15 +39,10 @@
         }, 
         "file_type": {
             "type": "string",
-            "errorMessage": "Accepted file types are 'fastq', 'bam', 'cram', 'vcf' or tabular formats ('csv', 'tsv', 'txt')",
+            "errorMessage": "Accepted file types are 'bam' (one row per BAM) and 'vcf' (the batch VCF)",
             "enum": [
-                "fastq",
                 "bam",
-                "cram",
-                "vcf",
-                "somatic.filtered.vcf",
-                "tsv",
-                "csv"
+                "vcf"
             ],
             "meta": [
                 "file_type"

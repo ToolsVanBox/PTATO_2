@@ -4,8 +4,8 @@ process CountBamLinesApplication {
   label 'CountBamLinesApplication'
   label 'gripss_purple_linx_1_3_2_CountBamLinesApplication'
    container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'docker://gridss/gridss-purple-linx:1.3.2':
-        params.artifact_registry_path + '/gridss-purple-linx:1.3.3' }"
+        'docker://' + params.containers.gridss_purple_linx :
+        params.artifact_registry_path + '/' + params.containers.gridss_purple_linx_registry }"
         
   input:
     tuple( val(donor_id), val(normal_sample_id), path(normal_bam), path(normal_bai), val(tumor_sample_id), path(tumor_bam), path(tumor_bai) )
@@ -19,7 +19,7 @@ process CountBamLinesApplication {
 
   script:
     """
-    java -Xmx${task.memory.toGiga()-4}g \
+    java -Xmx${task.memory.toGiga()-4}g -XX:-UsePerfData \
     -Dsamjdk.reference_fasta=${genome_fasta} \
     -Dsamjdk.use_async_io_read_samtools=true \
     -Dsamjdk.use_async_io_write_samtools=true \
@@ -35,5 +35,10 @@ process CountBamLinesApplication {
 		-gc_profile ${gc_profile} \
 		-reference ${normal_sample_id} \
     -reference_bam ${normal_bam} \
+    """
+  stub:
+    """
+    mkdir -p ${tumor_sample_id}
+    touch ${tumor_sample_id}/${tumor_sample_id}.cobalt.ratio.tsv
     """
 }

@@ -3,8 +3,8 @@ process SplitVcfs {
   label 'GATK_4_2_6_1'
   label 'GATK_4_2_6_1_SplitVcfs'
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'docker://broadinstitute/gatk:4.2.6.1':
-        params.artifact_registry_path + '/gatk4:4.4.0.0--py36hdfd78af_0' }"
+        ( params.gatk4_sif ?: 'docker://community.wave.seqera.io/library/' + params.containers.gatk4 ) :
+        params.artifact_registry_path + '/' + params.containers.gatk4 }"
       
   input:
     tuple( val(donor_id), val(sample_id), path(vcf), path(tbi) )
@@ -22,5 +22,9 @@ process SplitVcfs {
     -INDEL_OUTPUT ${sample_id}.indels.vcf.gz \
     -STRICT false \
     ${args}
+    """
+  stub:
+    """
+    touch ${sample_id}.snvs.vcf.gz ${sample_id}.snvs.vcf.gz.tbi ${sample_id}.indels.vcf.gz ${sample_id}.indels.vcf.gz.tbi
     """
 }

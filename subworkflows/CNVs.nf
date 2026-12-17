@@ -3,23 +3,22 @@ nextflow.enable.dsl=2
 
 // Include modules 
 include { CountBamLinesApplication } from '../modules/local/CNV/countbamlinesapplication/main'
-include { FilterCobalt } from '../modules/local/CNV/filtercobalt/main'
 
 workflow CNVs {
     take: 
         bams
-        germline_vcfs
+        _germline_vcfs   // not used: the caller reads the germline VCF after phasing
         genome_fasta
         genome_fai
         genome_dict
     main:
 
         normal_bams = bams
-          .filter { it[0].sample_type == "normal" }
+          .filter { meta, _bam, _bai -> meta.sample_type == "normal" }
           .map { meta, bam, bai -> [ meta.run_id, meta, bam, bai ] } // Using run_id as donor_id example
 
         tumor_bams = bams
-          .filter { it[0].sample_type == "tumor" }
+          .filter { meta, _bam, _bai -> meta.sample_type == "tumor" }
           .map { meta, bam, bai -> [ meta.run_id, meta, bam, bai ] }
         
         // Prepare input for cobalt, order is important 
@@ -36,18 +35,13 @@ workflow CNVs {
                     tumor_bai 
                 ]
             }
-        input_cobalt.view()
 
         // Count the number of reads to prepare for CNA analysis 
         def gc_profile = file( params.cobalt.gc_profile, checkIfExists: true )
         CountBamLinesApplication( input_cobalt, genome_fasta, genome_fai, genome_dict, gc_profile )
 
-        // Filter results from cobalt 
-        def centromeres = file( params.svs.centromeres, checkIfExists: true )
-        def cytoband = file( params.svs.cytoband, checkIfExists: true )
-        def cobalt_pon = file( params.cobalt.pon, checkIfExists: true )
-        //Something seems wrong with the script
-        //FilterCobalt( CountBamLinesApplication.out.cobalt_ratio_file, centromeres, cytoband, cobalt_pon )
-
-        // Filter BAF 
+    emit:
+        // [ donor_id, cell, <cell>.cobalt.ratio.tsv ] for the copy-number caller (subworkflows/short_variants.nf)
+        cobalt = CountBamLinesApplication.out.cobalt_ratio_file
+            .map { donor_id, _normal_id, tumor_id, ratio -> [ donor_id, tumor_id, ratio ] }
 }

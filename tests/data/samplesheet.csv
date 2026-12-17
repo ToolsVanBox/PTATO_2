@@ -1,0 +1,5 @@
+sample,file,file_index,file_type,sample_type
+NORMAL,tests/data/NORMAL.bam_stub,tests/data/NORMAL.bai_stub,bam,normal
+CELL_1,tests/data/CELL_1.bam_stub,tests/data/CELL_1.bai_stub,bam,tumor
+CELL_2,tests/data/CELL_2.bam_stub,tests/data/CELL_2.bai_stub,bam,tumor
+TESTRUN,tests/data/TESTRUN.vcf.gz,tests/data/TESTRUN.vcf.gz.tbi,vcf,tumor

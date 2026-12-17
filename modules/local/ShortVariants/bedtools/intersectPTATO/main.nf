@@ -3,8 +3,8 @@ process intersectPTATO {
   label 'bedtoolsIntersectPTATO'
   label 'bedtools_2_30_0_intersectPTATO'
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'quay.io/biocontainers/bedtools:2.30.0--h468198e_3':
-        'biocontainers/bedtools:2.30.0--h468198e_3' }"
+        'quay.io/biocontainers/' + params.containers.bedtools :
+        'biocontainers/' + params.containers.bedtools }"
 
   input:
     tuple( val(donor_id), val(sample_id), path(input_vcf), path(input_tbi), val(ptato_snvs_sample_ids), path(ptato_snvs_vcfs), path(ptato_snvs_tbis), val(ptato_indels_sample_ids), path(ptato_indels_vcfs), path(ptato_indels_tbis) )
@@ -14,12 +14,9 @@ process intersectPTATO {
 
   script:
     def args = task.ext.args ?: ''
-    b1 = ptato_snvs_vcfs ? ' -b ' + ptato_snvs_vcfs.join(' -b ') : ''
-    b2 = ptato_indels_vcfs ? ' -b ' + ptato_indels_vcfs.join(' -b ') : ''
+    b1 = ptato_snvs_vcfs ? ' -b ' + [ ptato_snvs_vcfs ].flatten().join(' -b ') : ''    // [ ].flatten(): one cell gives a single path, not a list
+    b2 = ptato_indels_vcfs ? ' -b ' + [ ptato_indels_vcfs ].flatten().join(' -b ') : ''
     """
-    host=\$(hostname)
-    echo \${host}
-
     bedtools \
     intersect \
     -a ${input_vcf} \
@@ -27,5 +24,9 @@ process intersectPTATO {
     ${b2}\
     ${args} \
     > ${donor_id}.ptato.intersect.vcf
+    """
+  stub:
+    """
+    touch ${donor_id}.ptato.intersect.vcf
     """
 }

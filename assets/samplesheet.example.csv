@@ -1,0 +1,5 @@
+sample,file,file_index,file_type,sample_type
+BULK_NORMAL,/path/to/asap_out/bams/BULK_NORMAL.bwamem2.samtools.gatk4spark.dedup.bam,/path/to/asap_out/bams/BULK_NORMAL.bwamem2.samtools.gatk4spark.dedup.bam.bai,bam,normal
+CELL_01,/path/to/asap_out/bams/CELL_01.bwamem2.samtools.gatk4spark.dedup.bam,/path/to/asap_out/bams/CELL_01.bwamem2.samtools.gatk4spark.dedup.bam.bai,bam,tumor
+CELL_02,/path/to/asap_out/bams/CELL_02.bwamem2.samtools.gatk4spark.dedup.bam,/path/to/asap_out/bams/CELL_02.bwamem2.samtools.gatk4spark.dedup.bam.bai,bam,tumor
+RUN_ID,/path/to/asap_out/vcf/01_annotated_vcf/RUN_ID.vqsr.hardfiltered.stratified.vep.vcf.gz,/path/to/asap_out/vcf/01_annotated_vcf/RUN_ID.vqsr.hardfiltered.stratified.vep.vcf.gz.tbi,vcf,tumor
