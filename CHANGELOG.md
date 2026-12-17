@@ -419,7 +419,7 @@ All ten findings of the review of the Nextflow code, configs and Python scripts 
   `dioscuri_signatures` (`resources/hg38/signatures/dioscuri_signatures.tsv`), new `dioscuri_cnv_table`.
 - **Indel review:** in 2.0.0 the indel PASS decision never used linked reads (PTAprob 0 / 1 from the exclude lists,
   fixed cutoff 0.5; `ptatoCutoff.R`'s indel branch is not wired). Dioscuri's contradicted class is now the only
-  per-cell evidence against an indel. Open: `HANDOVER.md` section 5, item 12.
+  per-cell evidence against an indel. Still open: a linked-read check for indels.
 - Results: changed - PASS calls now include Dioscuri-supported calls above the PTAprob cutoff and exclude contradicted
   calls below it (in the first 8-cell test, 44-57% of old PASS SNVs in B cells and 20-28% in blasts were contradicted).
   Not yet run end to end: needs the `dioscuri:1.0.0` image. Tests: `tests/run_R_tests.sh` (filter: 15 cases incl.
@@ -501,7 +501,7 @@ All ten findings of the review of the Nextflow code, configs and Python scripts 
   `modules/local/ShortVariants/ShapeIt_5_1_1/`, based on the nf-core `shapeit5/phasecommon` module and its Seqera Wave
   image). Results: changed (phasing feeds the AB tables, Walker's block joining and phase QC); to be measured in the
   test run. SHAPEIT4 stays selectable (`shapeit_tool = 'shapeit4'`) for the comparison.
-- **Reproducible phasing (HANDOVER item 1).** SHAPEIT5's source shares one random-number generator across threads; the
+- **Reproducible phasing.** SHAPEIT5's source shares one random-number generator across threads; the
   tool itself warns that multi-threading prevents reproducing a run with `--seed`. PTATO now runs `phase_common`
   single-threaded with a fixed seed (`params.shapeit_threads = 1`, `params.shapeit_seed = 15052011`; a warning if
   threads != 1). Chromosomes still run in parallel. This removes the cause of the run-to-run differences measured at

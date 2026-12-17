@@ -40,5 +40,4 @@ All thresholds are in `assets/thresholds.ini`; resources in `configs/resources.c
 | SNV VCF fields | `docs/PTATO_SNV_VCF_fields.pdf` |
 | Phased BAF (CNV) | `docs/PHASED_BAF.md` |
 | What moved to ASAP (callable genome, burden) | `docs/TRANSFER2ASAP_callable_burden_sensitivity.md` |
-| Handover of 11 Nov 2026 (state then, pitfalls) | `HANDOVER.md` |
 | Full reasoning and measurements (long) | `docs/PTATO_2.0.0_PLAN.md` |
