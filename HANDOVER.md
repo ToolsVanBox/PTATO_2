@@ -1,5 +1,9 @@
 # PTATO 2.0.0 - handover (2026-11-11)
 
+> **Dated document (state of 11 Nov 2026).** Since then: SMuRF v5.0.0, SHAPEIT5, Dioscuri (replaces Walker), CNV / LOH
+> calling, clonal rescue and PostQC were added, and the GCP runs were confirmed. Current state: `README.md` and
+> `CHANGELOG.md`. Sections 2 (running) and 7 (pitfalls) are still useful; image versions and open items here are outdated.
+
 State of the PTATO 2.0.0 rewrite at handover:
 - what is done and how it was checked;
 - what is still open;
